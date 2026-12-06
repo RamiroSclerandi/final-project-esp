@@ -84,3 +84,8 @@ Append-only is the safest write pattern against power cuts.
   a separator before the next line; tail checked once per path per mount. No host RED possible
   (SD.h is hardware-only); verify on device. Checks: esp32dev SUCCESS (RAM 15.9%, Flash 80.4%),
   native 112/112, format clean, pio check PASSED.
+- Second native review (whole branch incl. F1/F2, granted): approved, acknowledged
+  (lineage review-cfa223e1c3ed8557). Non-blocking: R3-sync-flag-read-after-epoch
+  (main.cpp:168, sync flag read after the epoch: if the clock syncs between both reads, an
+  unsynced epoch could be filed as 1970-01-01; fix = read the flag first);
+  R3-adapter-behavior-unproved (SdHistoryLog needs device verification).
