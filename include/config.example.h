@@ -32,16 +32,16 @@
 
 // --- RS-485 / Modbus (medidor de energia) ------------------------------
 // Serial2 del ESP32: RX=16, TX=17 por defecto.
-#define RS485_DE_PIN 5      // DE/RE del transceiver; -1 si es automatico
+// DE/RE is not on GPIO 5: that pin toggles at boot and is the SD card CS.
+#define RS485_DE_PIN 25     // DE/RE del transceiver; -1 si es automatico
 #define MODBUS_SLAVE_ID 1   // "Numero de periferico" del medidor
 #define MODBUS_BAUD_RATE 9600
 
-// --- SPI pins for SD card — commented until module is available --------
-// ATENCION: CS=5 choca con RS485_DE_PIN=5. Elegir otro pin antes de habilitar la SD.
-// #define SD_CS_PIN       5
-// #define SD_MOSI_PIN     23
-// #define SD_MISO_PIN     19
-// #define SD_SCK_PIN      18
+// --- SPI pins for the SD card (VSPI, history log) -----------------------
+#define SD_CS_PIN 5
+#define SD_MOSI_PIN 23
+#define SD_MISO_PIN 19
+#define SD_SCK_PIN 18
 
 // --- Sampling ----------------------------------------------------------
 // Solo se usa en el PRIMER arranque, para sembrar NVS. Despues manda el setup.

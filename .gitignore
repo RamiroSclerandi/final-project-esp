@@ -27,3 +27,6 @@ docs/
 
 # Local SDD tooling config
 openspec/
+
+# Local ODD task tracking
+odd/
