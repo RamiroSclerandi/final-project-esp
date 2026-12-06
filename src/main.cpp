@@ -165,8 +165,10 @@ static PayloadMeta buildMeta()
 static void enqueueHistory(const SensorReading &reading, size_t length)
 {
     static HistoryRecord record; // single caller (sensorTask); keeps 1 KB off its stack
-    record.epochSeconds = DeviceInfo::epochNow();
+    // Flag first: if the clock syncs in between, a pre-sync epoch must not be
+    // filed as a dated day (it would land in 1970-01-01).
     record.isClockSynced = DeviceInfo::isClockSynced();
+    record.epochSeconds = DeviceInfo::epochNow();
     record.bootCount = bootCount;
     record.length = (uint16_t)length;
     memcpy(record.line, reading.payload, length);
