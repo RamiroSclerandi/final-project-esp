@@ -66,3 +66,13 @@ Append-only is the safest write pattern against power cuts.
 ## Not verified
 - On-hardware behaviour (mount, retry after card removal, retention) is untested here;
   needs a device run.
+
+## Review
+- Native review (medium risk, granted): approved, acknowledged (lineage review-c78e97c0368e8549).
+- Non-blocking follow-ups: R3-partial-line-corrupts-next (SdHistoryLog.cpp:150, a write
+  that fails mid-line leaves no newline, so the next line is glued to it);
+  R3-pin-collision-unguarded (main.cpp:47, no compile-time check that RS485_DE_PIN != SD_CS_PIN);
+  R3-adapter-untested (SdHistoryLog has no on-target test).
+
+## Next step
+- Device run: mount, card pull/reinsert, power cut, daily file rotation.
