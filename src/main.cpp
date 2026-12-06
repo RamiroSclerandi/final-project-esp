@@ -32,14 +32,28 @@
 #ifndef DHT_DATA_PIN
 #define DHT_DATA_PIN 4
 #endif
+// Not GPIO 5: it toggles during boot (strapping pin) and is the SD card CS.
 #ifndef RS485_DE_PIN
-#define RS485_DE_PIN 5
+#define RS485_DE_PIN 25
 #endif
 #ifndef MODBUS_SLAVE_ID
 #define MODBUS_SLAVE_ID 1
 #endif
 #ifndef MODBUS_BAUD_RATE
 #define MODBUS_BAUD_RATE 9600
+#endif
+// SD card on VSPI, the wiring proven in experiments/sd_test.
+#ifndef SD_CS_PIN
+#define SD_CS_PIN 5
+#endif
+#ifndef SD_MOSI_PIN
+#define SD_MOSI_PIN 23
+#endif
+#ifndef SD_MISO_PIN
+#define SD_MISO_PIN 19
+#endif
+#ifndef SD_SCK_PIN
+#define SD_SCK_PIN 18
 #endif
 
 struct SensorReading
