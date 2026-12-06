@@ -76,3 +76,11 @@ Append-only is the safest write pattern against power cuts.
 
 ## Next step
 - Device run: mount, card pull/reinsert, power cut, daily file rotation.
+
+## Follow-up fixes (user-authorized)
+- [x] F1 `c09cedc` fix(pins): `#error` when RS485_DE_PIN equals any SD pin. Evidence: build with
+  `PLATFORMIO_BUILD_FLAGS=-DRS485_DE_PIN=5` FAILED with the `#error`; default build SUCCESS.
+- [x] F2 `b773502` fix(storage): a file whose last byte is not '\n' (failed write, power cut) gets
+  a separator before the next line; tail checked once per path per mount. No host RED possible
+  (SD.h is hardware-only); verify on device. Checks: esp32dev SUCCESS (RAM 15.9%, Flash 80.4%),
+  native 112/112, format clean, pio check PASSED.
