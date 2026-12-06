@@ -57,6 +57,12 @@
 #ifndef SD_SCK_PIN
 #define SD_SCK_PIN 18
 #endif
+// A local config.h can override any of these; sharing a pin would silently
+// corrupt both the RS-485 bus and the SD card, so refuse to build instead.
+#if RS485_DE_PIN == SD_CS_PIN || RS485_DE_PIN == SD_SCK_PIN || RS485_DE_PIN == SD_MISO_PIN ||      \
+    RS485_DE_PIN == SD_MOSI_PIN
+#error "RS485_DE_PIN collides with an SD card pin: move RS485_DE_PIN (default 25)."
+#endif
 
 struct SensorReading
 {
