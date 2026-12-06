@@ -23,7 +23,9 @@
 #include "sensors/BMP280Sensor.h"
 #include "sensors/DHT22Sensor.h"
 #include "sensors/ModbusEnergyMeter.h"
+#include "storage/HistoryNaming.h"
 #include "storage/LittleFsBuffer.h"
+#include "storage/SdHistoryLog.h"
 #include "transport/WiFiMqttTransport.h"
 #include "transport/LoRaWANTransport.h"
 #include "MQTTManager.h"
@@ -61,6 +63,23 @@ struct SensorReading
     char payload[1024]; // Sized for the full Modbus meter: 22 channels
 };
 
+// One encoded line bound for the SD history, with what is needed to name its
+// file the way the line itself is timestamped.
+struct HistoryRecord
+{
+    uint32_t epochSeconds;
+    uint32_t bootCount;
+    bool isClockSynced;
+    uint16_t length;
+    char line[sizeof(SensorReading::payload)];
+};
+
+// ~1 KB per slot. SD writes average ~5 ms (peaks ~37 ms) against one record
+// per transmit interval, so a few slots already absorb any stall; more is RAM
+// wasted on a backup path.
+static constexpr UBaseType_t HISTORY_QUEUE_DEPTH = 4;
+static constexpr uint32_t HISTORY_DROP_LOG_INTERVAL_MS = 60UL * 1000UL;
+
 // ---------------------------------------------------------------------------
 // Sensors
 //
@@ -85,6 +104,7 @@ static MeasurementAccumulator accumulator;
 static DeviceConfig deviceConfig;
 static JsonCodec codec;
 static LittleFsBuffer localBuffer;
+static SdHistoryLog historyLog(SD_CS_PIN, SD_SCK_PIN, SD_MISO_PIN, SD_MOSI_PIN);
 
 static MQTTManager mqttManager(ROOT_CA_CERT);
 static WiFiMqttTransport wifiTransport(mqttManager);
@@ -94,6 +114,7 @@ static LoRaWANTransport loraTransport;
 static ITransport *transport = nullptr;
 
 static QueueHandle_t dataQueue;
+static QueueHandle_t historyQueue;
 static std::atomic<uint32_t> samplingInterval;
 static std::atomic<uint32_t> transmitInterval;
 static uint32_t bootCount = 0;
@@ -128,6 +149,65 @@ static PayloadMeta buildMeta()
     meta.storeDropped = localBuffer.droppedCount();
 
     return meta;
+}
+
+// ---------------------------------------------------------------------------
+// Hands an encoded line to the SD history without ever waiting: acquisition
+// must not slow down because the card is slow, absent or full. A full queue
+// costs the history copy only; the reading still goes to transport/buffer.
+// ---------------------------------------------------------------------------
+static void enqueueHistory(const SensorReading &reading, size_t length)
+{
+    static HistoryRecord record; // single caller (sensorTask); keeps 1 KB off its stack
+    record.epochSeconds = DeviceInfo::epochNow();
+    record.isClockSynced = DeviceInfo::isClockSynced();
+    record.bootCount = bootCount;
+    record.length = (uint16_t)length;
+    memcpy(record.line, reading.payload, length);
+
+    if (xQueueSend(historyQueue, &record, 0) == pdTRUE)
+    {
+        return;
+    }
+
+    static uint32_t dropped = 0;
+    static uint32_t lastDropLogMs = 0;
+    dropped++;
+    if (dropped == 1 || millis() - lastDropLogMs >= HISTORY_DROP_LOG_INTERVAL_MS)
+    {
+        lastDropLogMs = millis();
+        Serial.printf("[SD] Cola del historial llena — %lu lineas sin guardar en la SD.\n",
+                      (unsigned long)dropped);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// historyTask — Core 1, lowest application priority
+//
+// Owns the SD card. Kept off core 0 so SD write peaks (~37 ms of SPI polling)
+// never compete with sampling or the WiFi stack there. Not on the watchdog:
+// a hung card must cost the backup, not reboot the node.
+// ---------------------------------------------------------------------------
+static void historyTask(void *pvParameters)
+{
+    static HistoryRecord record;
+    char path[HistoryNaming::PATH_BUFFER_SIZE];
+
+    historyLog.begin();
+    while (true)
+    {
+        if (xQueueReceive(historyQueue, &record, portMAX_DELAY) != pdTRUE)
+        {
+            continue;
+        }
+        if (!HistoryNaming::formatHistoryPath(record.isClockSynced, record.epochSeconds,
+                                              record.bootCount, path, sizeof(path)))
+        {
+            continue;
+        }
+        // While the card is out, append() fails fast between mount retries.
+        historyLog.append(path, record.line, record.length);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -203,6 +283,13 @@ static void sensorTask(void *pvParameters)
             // The window is closed regardless of the outcome, so a failed
             // encode cannot let stale samples leak into the next message.
             accumulator.reset(registry);
+
+            if (written > 0)
+            {
+                // encode() filled reading.payload; cppcheck loses it through the cast.
+                // cppcheck-suppress uninitvar
+                enqueueHistory(reading, written);
+            }
 
             EmissionOutcome::SendAttempt attempt;
             if (written == 0)
@@ -481,7 +568,8 @@ void setup()
 
     // 8. Create inter-task queue
     dataQueue = xQueueCreate(10, sizeof(SensorReading));
-    if (dataQueue == nullptr)
+    historyQueue = xQueueCreate(HISTORY_QUEUE_DEPTH, sizeof(HistoryRecord));
+    if (dataQueue == nullptr || historyQueue == nullptr)
     {
         Serial.println("[ERROR] No se pudo crear la cola FreeRTOS. Reiniciando...");
         ESP.restart();
@@ -493,6 +581,8 @@ void setup()
     // 10. Spawn FreeRTOS tasks
     xTaskCreatePinnedToCore(sensorTask, "SensorTask", 8192, nullptr, 1, nullptr, 0);
     xTaskCreatePinnedToCore(networkTask, "NetworkTask", 8192, nullptr, 1, nullptr, 1);
+    // 6 KB: FatFs/VFS calls plus a few small path buffers; records live in static storage.
+    xTaskCreatePinnedToCore(historyTask, "HistoryTask", 6144, nullptr, 1, nullptr, 1);
 
     Serial.printf("[Setup] Listo. Muestreo cada %lu ms, envio cada %lu ms.\n",
                   (unsigned long)samplingInterval.load(),
