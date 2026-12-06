@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "storage/HistoryNaming.h"
+
 /**
  * @brief Append-only measurement history on a micro-SD card (VSPI).
  *
@@ -57,6 +59,7 @@ private:
     bool hasLowFreeSpace();
     bool deleteOldestHistoryFile(const char *protectedPath);
     bool writeLine(const char *path, const char *line, size_t length);
+    bool endsWithLineBreak(const char *path);
 
     SPIClass spi;
     uint8_t csPin;
@@ -67,4 +70,8 @@ private:
     bool hasTriedMount = false;
     uint32_t lastMountAttemptMs = 0;
     uint32_t appendsSinceSpaceCheck = 0;
+
+    // File whose last byte is known to be '\n' since this mount. Any other
+    // path (new day, reboot, remount, failed write) has its tail checked once.
+    char verifiedPath[HistoryNaming::PATH_BUFFER_SIZE] = "";
 };

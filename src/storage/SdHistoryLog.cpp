@@ -87,6 +87,7 @@ void SdHistoryLog::unmount()
 {
     SD.end();
     isCardMounted = false;
+    verifiedPath[0] = '\0'; // the next card may be a different one
     lastMountAttemptMs = millis();
 }
 
@@ -142,13 +143,48 @@ bool SdHistoryLog::deleteOldestHistoryFile(const char *protectedPath)
 
 bool SdHistoryLog::writeLine(const char *path, const char *line, size_t length)
 {
+    // A line cut short (failed write or power cut) has no '\n'; without a
+    // separator the next line would be glued to it and both would be lost.
+    const bool needsSeparator = strcmp(path, verifiedPath) != 0 && !endsWithLineBreak(path);
+    verifiedPath[0] = '\0';
+
     File file = SD.open(path, FILE_APPEND);
     if (!file)
     {
         return false;
     }
-    size_t written = file.write((const uint8_t *)line, length);
+    size_t expected = length + 1;
+    size_t written = 0;
+    if (needsSeparator)
+    {
+        written += file.write((uint8_t)'\n');
+        expected++;
+    }
+    written += file.write((const uint8_t *)line, length);
     written += file.write((uint8_t)'\n');
     file.close(); // close flushes: the line is on the card before the next one starts
-    return written == length + 1;
+
+    const bool isComplete = written == expected;
+    if (isComplete)
+    {
+        strlcpy(verifiedPath, path, sizeof(verifiedPath));
+    }
+    return isComplete;
+}
+
+bool SdHistoryLog::endsWithLineBreak(const char *path)
+{
+    File file = SD.open(path, FILE_READ);
+    if (!file)
+    {
+        return true; // no file yet: nothing to separate from
+    }
+    const size_t size = file.size();
+    bool isTerminated = size == 0;
+    if (!isTerminated && file.seek(size - 1))
+    {
+        isTerminated = file.read() == '\n';
+    }
+    file.close();
+    return isTerminated;
 }
