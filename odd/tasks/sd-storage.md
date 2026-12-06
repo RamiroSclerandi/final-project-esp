@@ -89,3 +89,10 @@ Append-only is the safest write pattern against power cuts.
   (main.cpp:168, sync flag read after the epoch: if the clock syncs between both reads, an
   unsynced epoch could be filed as 1970-01-01; fix = read the flag first);
   R3-adapter-behavior-unproved (SdHistoryLog needs device verification).
+- [x] F3 `fix(storage): read the clock sync flag before the epoch` closes
+  R3-sync-flag-read-after-epoch. Checks: esp32dev SUCCESS, native 112/112, format clean,
+  pio check PASSED.
+
+## Status
+Software complete; pushed for PR. Pending: device test (mount, card pull/reinsert, power cut,
+midnight rotation, partial-line separator).
