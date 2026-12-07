@@ -52,7 +52,7 @@ namespace RegisterMap
     /** Most words a meter keeps across all its blocks (two full 125-register reads). */
     constexpr uint16_t MAX_WORDS = 250;
 
-    /** @return Number of 16-bit registers a value of this type spans. */
+    /** @return Number of 16-bit registers a value of this type spans; 0 for an unknown type. */
     uint8_t wordCount(RegisterType type);
 
     /**
@@ -60,7 +60,8 @@ namespace RegisterMap
      * @param blockWords  One pointer per map block to that block's words.
      * @param blockOk     One flag per map block: false when its read failed.
      * @return The channel, invalid when its block failed, when it lies outside
-     *         every block, or when the value is NaN or infinite. A failed
+     *         every block, when the map declares more than MAX_BLOCKS blocks,
+     *         or when the value is NaN or infinite. A failed
      *         read never becomes a valid 0.
      */
     Measurement decode(const MeterMap &map, uint8_t index, const uint16_t *const blockWords[],

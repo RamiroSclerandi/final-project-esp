@@ -36,19 +36,14 @@ namespace
     uint16_t secondBlock[2] = {0x0000, 0x4248};
     const uint16_t *const BLOCK_WORDS[] = {firstBlock, secondBlock};
 
-    /** True when a register lies entirely inside one of the map's blocks. */
-    bool isInsideABlock(const MeterMap &map, const RegisterDef &def)
+    /** Fills `words` with 1.0f floats, low word first, so every aligned register decodes. */
+    void fillWithOnes(uint16_t *words, uint16_t count)
     {
-        for (uint8_t b = 0; b < map.blockCount; b++)
+        for (uint16_t i = 0; i + 1 < count; i += 2)
         {
-            const RegisterBlock &block = map.blocks[b];
-            if (def.address >= block.start &&
-                def.address + RegisterMap::wordCount(def.type) <= block.start + block.count)
-            {
-                return true;
-            }
+            words[i] = 0x0000;
+            words[i + 1] = 0x3F80;
         }
-        return false;
     }
 
     const RegisterDef *findEmpro(const char *channel, const char *tag)
@@ -158,12 +153,35 @@ void test_empro_map_fits_what_one_meter_read_can_fetch(void)
         totalWords += Meters::EMPRO.blocks[b].count;
     }
     TEST_ASSERT_TRUE(totalWords <= RegisterMap::MAX_WORDS);
+}
+
+void test_every_empro_register_decodes_from_its_block(void)
+{
+    // Every register lies inside a block iff the decoder finds valid words for it.
+    // Both EMpro blocks start on an even address, so 1.0f lands on each register.
+    static uint16_t instantaneous[69];
+    static uint16_t energy[76];
+    fillWithOnes(instantaneous, 69);
+    fillWithOnes(energy, 76);
+    const uint16_t *const words[] = {instantaneous, energy};
+    const bool ok[] = {true, true};
 
     for (uint8_t i = 0; i < Meters::EMPRO.registerCount; i++)
     {
-        TEST_ASSERT_TRUE_MESSAGE(isInsideABlock(Meters::EMPRO, Meters::EMPRO.registers[i]),
-                                 Meters::EMPRO.registers[i].channel);
+        const Measurement m = RegisterMap::decode(Meters::EMPRO, i, words, ok);
+        TEST_ASSERT_TRUE_MESSAGE(m.valid, Meters::EMPRO.registers[i].channel);
+        TEST_ASSERT_FLOAT_WITHIN(1e-6f, Meters::EMPRO.registers[i].scale, m.value);
     }
+}
+
+void test_decode_is_invalid_when_the_map_declares_too_many_blocks(void)
+{
+    // A malformed map must not index past the caller's per-block arrays.
+    const MeterMap oversized = {"BAD",          0x03, 255, TEST_BLOCKS, RegisterMap::MAX_BLOCKS + 1,
+                                TEST_REGISTERS, 5};
+    const bool ok[] = {true, true};
+
+    TEST_ASSERT_FALSE(RegisterMap::decode(oversized, 0, BLOCK_WORDS, ok).valid);
 }
 
 void test_empro_map_addresses_and_units(void)
@@ -215,6 +233,8 @@ int main(void)
     RUN_TEST(test_decode_is_invalid_for_an_index_past_the_map);
     RUN_TEST(test_empro_map_identity);
     RUN_TEST(test_empro_map_fits_what_one_meter_read_can_fetch);
+    RUN_TEST(test_every_empro_register_decodes_from_its_block);
+    RUN_TEST(test_decode_is_invalid_when_the_map_declares_too_many_blocks);
     RUN_TEST(test_empro_map_addresses_and_units);
     RUN_TEST(test_empro_channel_and_tag_pairs_are_unique);
     return UNITY_END();

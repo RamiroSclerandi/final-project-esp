@@ -11,6 +11,9 @@ namespace
 
     // Two reads per cycle, both under the 125-register protocol limit:
     // instantaneous values 32768-32836, non-resettable energy 37638-37713.
+    // Wider than the registers decoded below on purpose: these are the two
+    // queries validated in HALLAZGOS.md section 4, and the energy block also
+    // holds exported and reactive energy, planned as follow-up channels.
     const RegisterBlock BLOCKS[] = {
         {32768, 69},
         {37638, 76},

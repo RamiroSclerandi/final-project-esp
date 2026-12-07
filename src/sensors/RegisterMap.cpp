@@ -6,32 +6,35 @@
 
 namespace
 {
-    constexpr int8_t NO_BLOCK = -1;
-
-    /** @return Index of the block holding every word of `def`, or NO_BLOCK. */
-    int8_t findBlock(const MeterMap &map, const RegisterDef &def)
+    /**
+     * @return Index of the block holding every word of `def`, or
+     *         map.blockCount when none does (or the type has no known width).
+     */
+    uint8_t findBlock(const MeterMap &map, const RegisterDef &def)
     {
+        const uint8_t width = RegisterMap::wordCount(def.type);
         const uint32_t first = def.address;
-        const uint32_t end = first + RegisterMap::wordCount(def.type);
+        const uint32_t end = first + width;
         for (uint8_t b = 0; b < map.blockCount; b++)
         {
             const RegisterBlock &block = map.blocks[b];
-            if (first >= block.start && end <= (uint32_t)block.start + block.count)
+            if (width > 0 && first >= block.start && end <= (uint32_t)block.start + block.count)
             {
-                return (int8_t)b;
+                return b;
             }
         }
-        return NO_BLOCK;
+        return map.blockCount;
     }
 
     float decodeRaw(RegisterType type, const uint16_t *words)
     {
+        // No default: -Wswitch then flags a new type that is not decoded here.
         switch (type)
         {
         case RegisterType::FLOAT32_LOW_WORD_FIRST:
-        default:
             return ModbusTcp::decodeFloat32LowWordFirst(words[0], words[1]);
         }
+        return NAN; // an unknown type never becomes a valid reading
     }
 }
 
@@ -40,9 +43,9 @@ uint8_t RegisterMap::wordCount(RegisterType type)
     switch (type)
     {
     case RegisterType::FLOAT32_LOW_WORD_FIRST:
-    default:
         return 2;
     }
+    return 0;
 }
 
 Measurement RegisterMap::decode(const MeterMap &map, uint8_t index,
@@ -56,8 +59,14 @@ Measurement RegisterMap::decode(const MeterMap &map, uint8_t index,
     const RegisterDef &def = map.registers[index];
     Measurement result = {def.channel, def.tag, def.unit, 0.0f, false};
 
-    const int8_t block = findBlock(map, def);
-    if (block == NO_BLOCK || !blockOk[block])
+    // The caller's per-block arrays hold at most MAX_BLOCKS entries.
+    if (map.blockCount > MAX_BLOCKS)
+    {
+        return result;
+    }
+
+    const uint8_t block = findBlock(map, def);
+    if (block >= map.blockCount || !blockOk[block])
     {
         return result;
     }
