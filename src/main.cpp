@@ -16,6 +16,7 @@
 #include "core/ModbusBuildFlag.h"
 #include "core/OfflineRestart.h"
 #include "core/SamplingDelay.h"
+#include "core/SensorWiring.h"
 #include "core/TransmitSchedule.h"
 #include "core/WatchdogConfig.h"
 #include "codec/JsonCodec.h"
@@ -95,7 +96,7 @@ static constexpr uint32_t HISTORY_DROP_LOG_INTERVAL_MS = 60UL * 1000UL;
 // on a fully populated one without reporting channels for absent hardware.
 // ---------------------------------------------------------------------------
 static BMP280Sensor bmpSensor(Wire, 0x76);
-static DHT22Sensor dhtSensor(DHT_DATA_PIN);
+// The DHT22 is built in registerDht22(), only when the board wires a data pin.
 #if DL_ENABLE_MODBUS
 static ModbusEnergyMeter energyMeter(Serial2, RS485_DE_PIN,
                                      MODBUS_SLAVE_ID, MODBUS_BAUD_RATE);
@@ -432,6 +433,29 @@ static void networkTask(void *pvParameters)
 }
 
 // ---------------------------------------------------------------------------
+// Registers the DHT22 when it is marked installed and the board wires a data
+// pin for it. Built lazily so a board without that pin (DHT_DATA_PIN -1)
+// never constructs a sensor on a GPIO that does not exist.
+// ---------------------------------------------------------------------------
+static void registerDht22()
+{
+    const bool isEnabled = deviceConfig.isSensorEnabled(SensorKey::DHT22);
+    if (SensorWiring::isConfiguredButUnwired(DHT_DATA_PIN, isEnabled))
+    {
+        Serial.println("[WARNING] DHT22 configurado pero esta placa no le asigna pin "
+                       "— sin datos de DHT22.");
+        return;
+    }
+    if (!isEnabled)
+    {
+        return;
+    }
+
+    static DHT22Sensor dhtSensor(static_cast<uint8_t>(DHT_DATA_PIN));
+    registry.add(&dhtSensor);
+}
+
+// ---------------------------------------------------------------------------
 // Registers the sensors marked as installed during provisioning.
 // ---------------------------------------------------------------------------
 static void registerConfiguredSensors()
@@ -441,10 +465,7 @@ static void registerConfiguredSensors()
         registry.add(&bmpSensor);
     }
 
-    if (deviceConfig.isSensorEnabled(SensorKey::DHT22))
-    {
-        registry.add(&dhtSensor);
-    }
+    registerDht22();
 
 #if DL_ENABLE_MODBUS
     if (deviceConfig.isSensorEnabled(SensorKey::MODBUS_METER))
