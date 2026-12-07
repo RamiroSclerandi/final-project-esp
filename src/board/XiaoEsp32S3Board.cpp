@@ -12,3 +12,8 @@ IHistoryLog *Board::historyLog()
 {
     return nullptr;
 }
+
+IModbusLink *Board::modbusLink()
+{
+    return nullptr;
+}

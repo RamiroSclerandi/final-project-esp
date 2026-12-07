@@ -5,6 +5,7 @@
 namespace
 {
     // Offsets inside a response frame.
+    constexpr size_t UNIT_ID_OFFSET = 6;
     constexpr size_t FUNCTION_OFFSET = 7;
     constexpr size_t BYTE_COUNT_OFFSET = 8;
     constexpr size_t DATA_OFFSET = 9;
@@ -18,6 +19,20 @@ namespace
     {
         data[0] = (uint8_t)(value >> 8);
         data[1] = (uint8_t)(value & 0xFF);
+    }
+
+    /** Exactly the requested count: more would overflow, fewer answers another request. */
+    ModbusTcp::ParseStatus checkRegisterCount(size_t count, size_t expected)
+    {
+        if (count > expected)
+        {
+            return ModbusTcp::ParseStatus::TOO_MANY_REGISTERS;
+        }
+        if (count < expected)
+        {
+            return ModbusTcp::ParseStatus::TOO_FEW_REGISTERS;
+        }
+        return ModbusTcp::ParseStatus::OK;
     }
 
     ModbusTcp::ReadResult failure(ModbusTcp::ParseStatus status)
@@ -75,8 +90,8 @@ size_t ModbusTcp::remainingBytesAfterHeader(const uint8_t *header)
 
 ModbusTcp::ReadResult ModbusTcp::parseReadResponse(const uint8_t *frame, size_t frameSize,
                                                    uint16_t expectedTransactionId,
-                                                   uint8_t expectedFunction, uint16_t *registers,
-                                                   size_t maxRegisters)
+                                                   uint8_t expectedUnitId, uint8_t expectedFunction,
+                                                   uint16_t *registers, size_t expectedRegisters)
 {
     // The shortest meaningful PDU is an exception: function + code.
     if (frame == nullptr || frameSize < DATA_OFFSET)
@@ -87,6 +102,12 @@ ModbusTcp::ReadResult ModbusTcp::parseReadResponse(const uint8_t *frame, size_t 
     if (headerStatus != ParseStatus::OK)
     {
         return failure(headerStatus);
+    }
+
+    // Over a gateway, another unit's answer would be well formed but not ours.
+    if (frame[UNIT_ID_OFFSET] != expectedUnitId)
+    {
+        return failure(ParseStatus::WRONG_UNIT);
     }
 
     const uint8_t function = frame[FUNCTION_OFFSET];
@@ -109,9 +130,10 @@ ModbusTcp::ReadResult ModbusTcp::parseReadResponse(const uint8_t *frame, size_t 
     {
         return failure(ParseStatus::INVALID_ARGUMENT);
     }
-    if (count > maxRegisters)
+    const ParseStatus countStatus = checkRegisterCount(count, expectedRegisters);
+    if (countStatus != ParseStatus::OK)
     {
-        return failure(ParseStatus::TOO_MANY_REGISTERS);
+        return failure(countStatus);
     }
 
     for (size_t i = 0; i < count; i++)

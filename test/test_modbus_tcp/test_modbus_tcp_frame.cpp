@@ -15,6 +15,7 @@ namespace
 {
     constexpr uint16_t TRANSACTION_ID = 0x1234;
     constexpr uint8_t FC_READ_HOLDING = 0x03;
+    constexpr uint8_t UNIT_ID = 0xFF;
 
     /** Builds a well-formed FC03 response carrying `words`, as the meter would send it. */
     size_t buildResponse(uint8_t *out, uint16_t transactionId, const uint16_t *words,
@@ -105,8 +106,8 @@ void test_parse_rejects_a_null_registers_buffer(void)
     uint8_t frame[32];
     const size_t size = buildResponse(frame, TRANSACTION_ID, words, 2);
 
-    const ModbusTcp::ReadResult result =
-        ModbusTcp::parseReadResponse(frame, size, TRANSACTION_ID, FC_READ_HOLDING, nullptr, 2);
+    const ModbusTcp::ReadResult result = ModbusTcp::parseReadResponse(
+        frame, size, TRANSACTION_ID, UNIT_ID, FC_READ_HOLDING, nullptr, 2);
 
     TEST_ASSERT_EQUAL(ModbusTcp::ParseStatus::INVALID_ARGUMENT, result.status);
 }
@@ -118,8 +119,8 @@ void test_parse_valid_response_fills_the_registers(void)
     const size_t size = buildResponse(frame, TRANSACTION_ID, words, 2);
 
     uint16_t registers[2] = {0, 0};
-    const ModbusTcp::ReadResult result =
-        ModbusTcp::parseReadResponse(frame, size, TRANSACTION_ID, FC_READ_HOLDING, registers, 2);
+    const ModbusTcp::ReadResult result = ModbusTcp::parseReadResponse(
+        frame, size, TRANSACTION_ID, UNIT_ID, FC_READ_HOLDING, registers, 2);
 
     TEST_ASSERT_EQUAL(ModbusTcp::ParseStatus::OK, result.status);
     TEST_ASSERT_EQUAL_UINT16(2, result.registerCount);
@@ -134,8 +135,8 @@ void test_parse_rejects_a_different_transaction_id(void)
     const size_t size = buildResponse(frame, TRANSACTION_ID + 1, words, 2);
 
     uint16_t registers[2];
-    const ModbusTcp::ReadResult result =
-        ModbusTcp::parseReadResponse(frame, size, TRANSACTION_ID, FC_READ_HOLDING, registers, 2);
+    const ModbusTcp::ReadResult result = ModbusTcp::parseReadResponse(
+        frame, size, TRANSACTION_ID, UNIT_ID, FC_READ_HOLDING, registers, 2);
 
     TEST_ASSERT_EQUAL(ModbusTcp::ParseStatus::WRONG_TRANSACTION, result.status);
 }
@@ -148,8 +149,8 @@ void test_parse_rejects_a_nonzero_protocol_id(void)
     frame[3] = 1;
 
     uint16_t registers[2];
-    const ModbusTcp::ReadResult result =
-        ModbusTcp::parseReadResponse(frame, size, TRANSACTION_ID, FC_READ_HOLDING, registers, 2);
+    const ModbusTcp::ReadResult result = ModbusTcp::parseReadResponse(
+        frame, size, TRANSACTION_ID, UNIT_ID, FC_READ_HOLDING, registers, 2);
 
     TEST_ASSERT_EQUAL(ModbusTcp::ParseStatus::WRONG_PROTOCOL, result.status);
 }
@@ -162,8 +163,8 @@ void test_parse_rejects_a_different_function(void)
     frame[7] = 0x04;
 
     uint16_t registers[2];
-    const ModbusTcp::ReadResult result =
-        ModbusTcp::parseReadResponse(frame, size, TRANSACTION_ID, FC_READ_HOLDING, registers, 2);
+    const ModbusTcp::ReadResult result = ModbusTcp::parseReadResponse(
+        frame, size, TRANSACTION_ID, UNIT_ID, FC_READ_HOLDING, registers, 2);
 
     TEST_ASSERT_EQUAL(ModbusTcp::ParseStatus::WRONG_FUNCTION, result.status);
 }
@@ -175,7 +176,7 @@ void test_parse_reports_an_exception_response_and_its_code(void)
 
     uint16_t registers[2];
     const ModbusTcp::ReadResult result = ModbusTcp::parseReadResponse(
-        frame, sizeof(frame), TRANSACTION_ID, FC_READ_HOLDING, registers, 2);
+        frame, sizeof(frame), TRANSACTION_ID, UNIT_ID, FC_READ_HOLDING, registers, 2);
 
     TEST_ASSERT_EQUAL(ModbusTcp::ParseStatus::EXCEPTION, result.status);
     TEST_ASSERT_EQUAL_HEX8(0x02, result.exceptionCode);
@@ -188,7 +189,7 @@ void test_parse_rejects_a_frame_shorter_than_a_pdu(void)
 
     uint16_t registers[2];
     const ModbusTcp::ReadResult result = ModbusTcp::parseReadResponse(
-        frame, sizeof(frame), TRANSACTION_ID, FC_READ_HOLDING, registers, 2);
+        frame, sizeof(frame), TRANSACTION_ID, UNIT_ID, FC_READ_HOLDING, registers, 2);
 
     TEST_ASSERT_EQUAL(ModbusTcp::ParseStatus::INCOMPLETE, result.status);
 }
@@ -201,7 +202,7 @@ void test_parse_rejects_a_truncated_data_section(void)
 
     uint16_t registers[2];
     const ModbusTcp::ReadResult result = ModbusTcp::parseReadResponse(
-        frame, size - 1, TRANSACTION_ID, FC_READ_HOLDING, registers, 2);
+        frame, size - 1, TRANSACTION_ID, UNIT_ID, FC_READ_HOLDING, registers, 2);
 
     TEST_ASSERT_EQUAL(ModbusTcp::ParseStatus::WRONG_LENGTH, result.status);
 }
@@ -214,8 +215,8 @@ void test_parse_rejects_a_byte_count_that_disagrees_with_the_frame(void)
     frame[8] = 2; // claims one register while four data bytes follow
 
     uint16_t registers[2];
-    const ModbusTcp::ReadResult result =
-        ModbusTcp::parseReadResponse(frame, size, TRANSACTION_ID, FC_READ_HOLDING, registers, 2);
+    const ModbusTcp::ReadResult result = ModbusTcp::parseReadResponse(
+        frame, size, TRANSACTION_ID, UNIT_ID, FC_READ_HOLDING, registers, 2);
 
     TEST_ASSERT_EQUAL(ModbusTcp::ParseStatus::WRONG_LENGTH, result.status);
 }
@@ -227,7 +228,7 @@ void test_parse_rejects_an_odd_byte_count(void)
 
     uint16_t registers[2];
     const ModbusTcp::ReadResult result = ModbusTcp::parseReadResponse(
-        frame, sizeof(frame), TRANSACTION_ID, FC_READ_HOLDING, registers, 2);
+        frame, sizeof(frame), TRANSACTION_ID, UNIT_ID, FC_READ_HOLDING, registers, 2);
 
     TEST_ASSERT_EQUAL(ModbusTcp::ParseStatus::WRONG_LENGTH, result.status);
 }
@@ -240,8 +241,8 @@ void test_parse_rejects_an_mbap_length_that_disagrees_with_the_frame(void)
     frame[5] = (uint8_t)(frame[5] + 2);
 
     uint16_t registers[2];
-    const ModbusTcp::ReadResult result =
-        ModbusTcp::parseReadResponse(frame, size, TRANSACTION_ID, FC_READ_HOLDING, registers, 2);
+    const ModbusTcp::ReadResult result = ModbusTcp::parseReadResponse(
+        frame, size, TRANSACTION_ID, UNIT_ID, FC_READ_HOLDING, registers, 2);
 
     TEST_ASSERT_EQUAL(ModbusTcp::ParseStatus::WRONG_LENGTH, result.status);
 }
@@ -253,18 +254,46 @@ void test_parse_rejects_more_registers_than_the_buffer_holds(void)
     const size_t size = buildResponse(frame, TRANSACTION_ID, words, 4);
 
     uint16_t registers[3] = {0, 0, 0};
-    const ModbusTcp::ReadResult result =
-        ModbusTcp::parseReadResponse(frame, size, TRANSACTION_ID, FC_READ_HOLDING, registers, 3);
+    const ModbusTcp::ReadResult result = ModbusTcp::parseReadResponse(
+        frame, size, TRANSACTION_ID, UNIT_ID, FC_READ_HOLDING, registers, 3);
 
     TEST_ASSERT_EQUAL(ModbusTcp::ParseStatus::TOO_MANY_REGISTERS, result.status);
     TEST_ASSERT_EQUAL_UINT16(0, registers[0]);
 }
 
+void test_parse_rejects_fewer_registers_than_requested(void)
+{
+    // A well-formed answer to a different (shorter) request must not pass as
+    // ours: the missing words would keep stale values from the last read.
+    const uint16_t words[] = {1, 2};
+    uint8_t frame[32];
+    const size_t size = buildResponse(frame, TRANSACTION_ID, words, 2);
+
+    uint16_t registers[4] = {0, 0, 0, 0};
+    const ModbusTcp::ReadResult result = ModbusTcp::parseReadResponse(
+        frame, size, TRANSACTION_ID, UNIT_ID, FC_READ_HOLDING, registers, 4);
+
+    TEST_ASSERT_EQUAL(ModbusTcp::ParseStatus::TOO_FEW_REGISTERS, result.status);
+}
+
+void test_parse_rejects_a_different_unit_id(void)
+{
+    const uint16_t words[] = {1, 2};
+    uint8_t frame[32];
+    const size_t size = buildResponse(frame, TRANSACTION_ID, words, 2);
+
+    uint16_t registers[2];
+    const ModbusTcp::ReadResult result =
+        ModbusTcp::parseReadResponse(frame, size, TRANSACTION_ID, 1, FC_READ_HOLDING, registers, 2);
+
+    TEST_ASSERT_EQUAL(ModbusTcp::ParseStatus::WRONG_UNIT, result.status);
+}
+
 void test_parse_rejects_a_null_frame(void)
 {
     uint16_t registers[2];
-    const ModbusTcp::ReadResult result =
-        ModbusTcp::parseReadResponse(nullptr, 20, TRANSACTION_ID, FC_READ_HOLDING, registers, 2);
+    const ModbusTcp::ReadResult result = ModbusTcp::parseReadResponse(
+        nullptr, 20, TRANSACTION_ID, UNIT_ID, FC_READ_HOLDING, registers, 2);
 
     TEST_ASSERT_EQUAL(ModbusTcp::ParseStatus::INCOMPLETE, result.status);
 }
@@ -310,6 +339,8 @@ int main(void)
     RUN_TEST(test_parse_rejects_an_odd_byte_count);
     RUN_TEST(test_parse_rejects_an_mbap_length_that_disagrees_with_the_frame);
     RUN_TEST(test_parse_rejects_more_registers_than_the_buffer_holds);
+    RUN_TEST(test_parse_rejects_fewer_registers_than_requested);
+    RUN_TEST(test_parse_rejects_a_different_unit_id);
     RUN_TEST(test_parse_rejects_a_null_frame);
     RUN_TEST(test_decode_float32_low_word_first_matches_the_simulator_vector);
     RUN_TEST(test_decode_float32_low_word_first_keeps_the_sign);

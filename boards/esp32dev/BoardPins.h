@@ -22,18 +22,14 @@
 
 #define DHT_DATA_PIN 4
 
-// RS-485 DE/RE for the Modbus meter (Serial2: RX=16, TX=17).
-// Not GPIO 5: it toggles during boot (strapping pin) and is the SD card CS.
-#define RS485_DE_PIN 25
+// No energy meter link: the RS-485 RTU path was removed with the unverified
+// Circutor template. The EMpro is read over Modbus TCP on the XIAO instead.
+#if DL_ENABLE_MODBUS
+#error "esp32dev has no Modbus link (RS-485 RTU was removed): build it with -DDL_ENABLE_MODBUS=0."
+#endif
 
 // SD card on VSPI, the wiring proven in experiments/sd_test.
 #define SD_CS_PIN 5
 #define SD_MOSI_PIN 23
 #define SD_MISO_PIN 19
 #define SD_SCK_PIN 18
-
-// Sharing a pin would silently corrupt both the RS-485 bus and the SD card.
-#if RS485_DE_PIN == SD_CS_PIN || RS485_DE_PIN == SD_SCK_PIN || RS485_DE_PIN == SD_MISO_PIN ||      \
-    RS485_DE_PIN == SD_MOSI_PIN
-#error "RS485_DE_PIN collides with an SD card pin: move RS485_DE_PIN (default 25)."
-#endif

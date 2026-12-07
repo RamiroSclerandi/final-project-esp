@@ -1,47 +1,28 @@
 #pragma once
 
 #include "core/ISensor.h"
-
-#include <HardwareSerial.h>
+#include "modbus/IModbusLink.h"
+#include "sensors/RegisterMap.h"
 
 /**
- * @brief Three-phase energy meter read over Modbus RTU (RS-485).
- *
- * ===========================================================================
- * PLANTILLA SIN VERIFICAR — el mapa de registros corresponde al CIRWATT serie
- * B. Antes de usarla en campo hay que confirmar el modelo real del equipo: la
- * documentación disponible cubre DOS productos distintos (Cirwatt B y
- * Cir-SET 130/320/340) y las direcciones no son necesariamente las mismas.
- * ===========================================================================
+ * @brief Any Modbus energy meter, described by a MeterMap and read through an
+ *        IModbusLink.
  *
  * Demonstrates that ISensor models "a source of N channels" rather than "one
- * chip": a single Modbus device contributes 22 channels through exactly the
- * same interface a two-channel BMP280 uses, with no change to the registry, the
- * codec or the acquisition task.
+ * chip": a meter contributes a dozen channels through the same interface a
+ * two-channel BMP280 uses. Supporting another meter model means another map;
+ * another wire (RTU over RS-485) means another link. Neither touches this class.
  *
- * All instantaneous values live in one contiguous block (0x0732..0x075D), so a
- * full refresh is a single Modbus transaction instead of 22 round trips.
- *
- * Modbus RTU framing is implemented here rather than pulled from a library:
- * the protocol is a handful of bytes plus a CRC, and keeping it explicit avoids
- * a dependency for something that still has to be validated against real
- * hardware.
+ * One read() issues one transaction per map block. A block that fails marks
+ * only its own channels invalid, and never as a 0 reading.
  */
 class ModbusEnergyMeter : public ISensor
 {
 public:
-    /** Number of channels published: V, I, cos phi per phase, frequency, P/Q/S. */
-    static constexpr uint8_t CHANNEL_COUNT = 22;
+    /** The link and the map must outlive the meter (typically globals). */
+    ModbusEnergyMeter(IModbusLink &link, const MeterMap &map);
 
-    /**
-     * @param serial     UART wired to the RS-485 transceiver.
-     * @param dePin      DE/RE pin of the transceiver, or -1 if it is automatic.
-     * @param slaveId    Modbus address of the meter ("número de periférico").
-     * @param baudRate   9600..38400 according to the meter configuration.
-     */
-    ModbusEnergyMeter(HardwareSerial &serial, int8_t dePin,
-                      uint8_t slaveId = 1, uint32_t baudRate = 9600);
-
+    /** @return false when the map does not fit the meter's buffers or the link cannot start. */
     bool begin() override;
     bool read() override;
     uint8_t channelCount() const override;
@@ -49,23 +30,15 @@ public:
     const char *getName() const override;
 
 private:
-    /**
-     * @brief Issue function 0x04 and store the response payload.
-     * @param startAddress  First register address.
-     * @param registerCount Number of 16-bit registers to read.
-     * @param out           Destination for registerCount 16-bit words.
-     * @return true on a complete, CRC-valid response.
-     */
-    bool readRegisters(uint16_t startAddress, uint8_t registerCount, uint16_t *out);
+    /** @return true when every block fits the protocol limit and the word buffer. */
+    bool isMapUsable() const;
+    void logBlockChange(uint8_t block, ModbusStatus status);
 
-    void setTransmitMode(bool transmitting);
-
-    HardwareSerial &_serial;
-    int8_t _dePin;
-    uint8_t _slaveId;
-    uint32_t _baudRate;
-
-    // Raw 16-bit registers of the instantaneous block, as received.
-    uint16_t _registers[CHANNEL_COUNT * 2];
-    bool _lastReadOk;
+    IModbusLink &_link;
+    const MeterMap &_map;
+    bool _isMapUsable;
+    uint16_t _words[RegisterMap::MAX_WORDS];
+    uint16_t *_blockWords[RegisterMap::MAX_BLOCKS];
+    bool _blockOk[RegisterMap::MAX_BLOCKS];
+    ModbusStatus _lastStatus[RegisterMap::MAX_BLOCKS];
 };

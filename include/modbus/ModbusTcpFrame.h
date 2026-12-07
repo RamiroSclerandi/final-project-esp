@@ -31,7 +31,9 @@ namespace ModbusTcp
         WRONG_LENGTH,
         TOO_MANY_REGISTERS,
         EXCEPTION,
-        INVALID_ARGUMENT, ///< Caller error: no frame buffer to copy registers into.
+        INVALID_ARGUMENT,  ///< Caller error: no frame buffer to copy registers into.
+        WRONG_UNIT,        ///< Answer from a different unit id than the one asked.
+        TOO_FEW_REGISTERS, ///< Fewer registers than requested: an answer to another request.
     };
 
     struct ReadResult
@@ -61,10 +63,13 @@ namespace ModbusTcp
     /**
      * @brief Validates one complete response frame (MBAP + PDU) and copies its
      *        registers into `registers`, which is left untouched on any error.
+     *        The answer must carry exactly `expectedRegisters` registers from
+     *        `expectedUnitId`; `registers` must hold that many.
      */
     ReadResult parseReadResponse(const uint8_t *frame, size_t frameSize,
-                                 uint16_t expectedTransactionId, uint8_t expectedFunction,
-                                 uint16_t *registers, size_t maxRegisters);
+                                 uint16_t expectedTransactionId, uint8_t expectedUnitId,
+                                 uint8_t expectedFunction, uint16_t *registers,
+                                 size_t expectedRegisters);
 
     /** @brief Decodes a float32 sent low word first (EMpro order). NaN passes through. */
     float decodeFloat32LowWordFirst(uint16_t lowWord, uint16_t highWord);

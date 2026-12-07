@@ -28,6 +28,7 @@
 #include "sensors/BMP280Sensor.h"
 #include "sensors/DHT22Sensor.h"
 #include "sensors/ModbusEnergyMeter.h"
+#include "sensors/meters/EmproMap.h"
 #include "storage/HistoryNaming.h"
 #include "storage/LittleFsBuffer.h"
 #include "storage/IHistoryLog.h"
@@ -35,14 +36,6 @@
 #include "transport/LoRaWANTransport.h"
 #include "transport/MqttLimits.h"
 #include "MQTTManager.h"
-
-// Fallbacks so a config.h written before the Modbus meter existed still compiles.
-#ifndef MODBUS_SLAVE_ID
-#define MODBUS_SLAVE_ID 1
-#endif
-#ifndef MODBUS_BAUD_RATE
-#define MODBUS_BAUD_RATE 9600
-#endif
 
 struct SensorReading
 {
@@ -80,11 +73,8 @@ static constexpr uint32_t HISTORY_DROP_LOG_INTERVAL_MS = 60UL * 1000UL;
 // on a fully populated one without reporting channels for absent hardware.
 // ---------------------------------------------------------------------------
 static BMP280Sensor bmpSensor(Wire, 0x76);
-// The DHT22 is built in registerDht22(), only when the board wires a data pin.
-#if DL_ENABLE_MODBUS
-static ModbusEnergyMeter energyMeter(Serial2, RS485_DE_PIN,
-                                     MODBUS_SLAVE_ID, MODBUS_BAUD_RATE);
-#endif
+// The DHT22 and the energy meter are built lazily in their register*() functions,
+// only when the board can carry them.
 
 static SensorRegistry registry;
 static MeasurementAccumulator accumulator;
@@ -450,6 +440,37 @@ static void registerDht22()
 }
 
 // ---------------------------------------------------------------------------
+// Registers the energy meter when it is marked installed, read through the
+// board's Modbus link. The NVS flag is never touched here, only visibility:
+// a meter marked installed that cannot run says why on serial instead of
+// silently reporting no channels.
+// ---------------------------------------------------------------------------
+static void registerModbusMeter()
+{
+    const bool isEnabled = deviceConfig.isSensorEnabled(SensorKey::MODBUS_METER);
+    if (ModbusAvailability::isConfiguredButExcluded(DL_ENABLE_MODBUS != 0, isEnabled))
+    {
+        Serial.println("[WARNING] Medidor Modbus configurado pero excluido de este build "
+                       "(DL_ENABLE_MODBUS=0) — sin datos de Modbus.");
+        return;
+    }
+    if (!isEnabled)
+    {
+        return;
+    }
+
+    IModbusLink *link = Board::modbusLink();
+    if (link == nullptr)
+    {
+        Serial.println("[WARNING] Medidor Modbus configurado pero esta placa no tiene enlace "
+                       "Modbus — sin datos de Modbus.");
+        return;
+    }
+    static ModbusEnergyMeter energyMeter(*link, Meters::EMPRO);
+    registry.add(&energyMeter);
+}
+
+// ---------------------------------------------------------------------------
 // Registers the sensors marked as installed during provisioning.
 // ---------------------------------------------------------------------------
 static void registerConfiguredSensors()
@@ -461,22 +482,7 @@ static void registerConfiguredSensors()
 
     registerDht22();
 
-#if DL_ENABLE_MODBUS
-    if (deviceConfig.isSensorEnabled(SensorKey::MODBUS_METER))
-    {
-        registry.add(&energyMeter);
-    }
-#else
-    // The NVS flag is left untouched here — only visibility changes. Without
-    // this, a device provisioned with the meter enabled silently reports no
-    // Modbus channels, with nothing on serial to explain why.
-    if (ModbusAvailability::isConfiguredButExcluded(
-            false, deviceConfig.isSensorEnabled(SensorKey::MODBUS_METER)))
-    {
-        Serial.println("[WARNING] Medidor Modbus configurado pero excluido de este build "
-                       "(DL_ENABLE_MODBUS=0) — sin datos de Modbus.");
-    }
-#endif
+    registerModbusMeter();
 
     if (registry.sensorCount() == 0)
     {

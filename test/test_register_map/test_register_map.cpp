@@ -1,6 +1,6 @@
-// Register maps as data plus the pure decoder that turns raw block words into
-// Measurements. The EMpro map is checked against the facts in HALLAZGOS.md
-// section 4 and against what one meter read can actually fetch.
+// Register maps as data, the pure decoder that turns raw block words into
+// Measurements, and the generic meter that reads a map through a link. The
+// EMpro map is checked against HALLAZGOS.md section 4 and one read cycle.
 #include <unity.h>
 
 #include <math.h>
@@ -8,6 +8,8 @@
 
 #include "core/MeasurementAccumulator.h"
 #include "modbus/ModbusTcpFrame.h"
+#include "modbus/IModbusLink.h"
+#include "sensors/ModbusEnergyMeter.h"
 #include "sensors/RegisterMap.h"
 #include "sensors/meters/EmproMap.h"
 
@@ -247,6 +249,128 @@ void test_empro_channel_and_tag_pairs_are_unique(void)
     }
 }
 
+namespace
+{
+    /** Records every request and answers each word pair with 1.0f, unless told to fail. */
+    class FakeModbusLink : public IModbusLink
+    {
+    public:
+        struct Call
+        {
+            uint8_t unitId;
+            uint8_t functionCode;
+            uint16_t start;
+            uint16_t count;
+        };
+
+        bool begin() override { return true; }
+
+        ModbusStatus readRegisters(uint8_t unitId, uint8_t functionCode, uint16_t start,
+                                   uint16_t count, uint16_t *out) override
+        {
+            if (callCount < 8)
+            {
+                calls[callCount] = {unitId, functionCode, start, count};
+            }
+            callCount++;
+            if (start == failingStart)
+            {
+                return ModbusStatus::TIMEOUT;
+            }
+            for (uint16_t i = 0; i < count; i++)
+            {
+                out[i] = (i % 2 == 0) ? 0x0000 : 0x3F80;
+            }
+            return ModbusStatus::OK;
+        }
+
+        Call calls[8] = {};
+        uint8_t callCount = 0;
+        uint16_t failingStart = 0xFFFF;
+    };
+}
+
+void test_meter_reads_each_block_in_one_transaction(void)
+{
+    FakeModbusLink link;
+    ModbusEnergyMeter meter(link, TEST_MAP);
+    TEST_ASSERT_TRUE(meter.begin());
+
+    TEST_ASSERT_TRUE(meter.read());
+
+    TEST_ASSERT_EQUAL_UINT8(2, link.callCount);
+    TEST_ASSERT_EQUAL_UINT8(255, link.calls[0].unitId);
+    TEST_ASSERT_EQUAL_HEX8(0x03, link.calls[0].functionCode);
+    TEST_ASSERT_EQUAL_UINT16(10, link.calls[0].start);
+    TEST_ASSERT_EQUAL_UINT16(4, link.calls[0].count);
+    TEST_ASSERT_EQUAL_UINT16(20, link.calls[1].start);
+    TEST_ASSERT_EQUAL_UINT16(2, link.calls[1].count);
+}
+
+void test_meter_publishes_the_map_through_isensor(void)
+{
+    FakeModbusLink link;
+    ModbusEnergyMeter meter(link, TEST_MAP);
+    meter.begin();
+    meter.read();
+
+    TEST_ASSERT_EQUAL_STRING("TEST", meter.getName());
+    TEST_ASSERT_EQUAL_UINT8(5, meter.channelCount());
+    const Measurement power = meter.channelAt(1);
+    TEST_ASSERT_TRUE(power.valid);
+    TEST_ASSERT_FLOAT_WITHIN(1e-6f, 0.001f, power.value); // 1.0 W scaled to kW
+}
+
+void test_meter_failed_block_invalidates_only_its_channels(void)
+{
+    FakeModbusLink link;
+    link.failingStart = 20;
+    ModbusEnergyMeter meter(link, TEST_MAP);
+    meter.begin();
+
+    TEST_ASSERT_TRUE(meter.read()); // the first block still answered
+    TEST_ASSERT_TRUE(meter.channelAt(0).valid);
+    TEST_ASSERT_FALSE(meter.channelAt(2).valid);
+    TEST_ASSERT_EQUAL_STRING(Channel::FREQUENCY, meter.channelAt(2).channel);
+}
+
+void test_meter_reports_nothing_valid_when_every_block_fails(void)
+{
+    FakeModbusLink link;
+    const RegisterBlock oneBlock[] = {{10, 4}};
+    const MeterMap map = {"ONE", 0x03, 255, oneBlock, 1, TEST_REGISTERS, 2};
+    link.failingStart = 10;
+    ModbusEnergyMeter meter(link, map);
+    meter.begin();
+
+    TEST_ASSERT_FALSE(meter.read());
+    TEST_ASSERT_FALSE(meter.channelAt(0).valid);
+    TEST_ASSERT_FALSE(meter.channelAt(1).valid);
+}
+
+void test_meter_channels_are_invalid_before_the_first_read(void)
+{
+    FakeModbusLink link;
+    ModbusEnergyMeter meter(link, TEST_MAP);
+    meter.begin();
+
+    const Measurement m = meter.channelAt(0);
+    TEST_ASSERT_FALSE(m.valid);
+    TEST_ASSERT_EQUAL_STRING(Channel::VOLTAGE, m.channel); // the accumulator needs the layout
+}
+
+void test_meter_rejects_a_block_over_the_protocol_limit(void)
+{
+    FakeModbusLink link;
+    const RegisterBlock tooWide[] = {{10, 126}};
+    const MeterMap map = {"WIDE", 0x03, 255, tooWide, 1, TEST_REGISTERS, 1};
+    ModbusEnergyMeter meter(link, map);
+
+    TEST_ASSERT_FALSE(meter.begin());
+    TEST_ASSERT_FALSE(meter.read());
+    TEST_ASSERT_EQUAL_UINT8(0, link.callCount);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -264,5 +388,11 @@ int main(void)
     RUN_TEST(test_empro_map_addresses_and_units);
     RUN_TEST(test_empro_publishes_the_agreed_channel_set);
     RUN_TEST(test_empro_channel_and_tag_pairs_are_unique);
+    RUN_TEST(test_meter_reads_each_block_in_one_transaction);
+    RUN_TEST(test_meter_publishes_the_map_through_isensor);
+    RUN_TEST(test_meter_failed_block_invalidates_only_its_channels);
+    RUN_TEST(test_meter_reports_nothing_valid_when_every_block_fails);
+    RUN_TEST(test_meter_channels_are_invalid_before_the_first_read);
+    RUN_TEST(test_meter_rejects_a_block_over_the_protocol_limit);
     return UNITY_END();
 }

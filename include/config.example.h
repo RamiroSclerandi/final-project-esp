@@ -25,11 +25,7 @@
 
 // --- Pins ----------------------------------------------------------------
 // Not configured here: each board defines its own in boards/<board>/BoardPins.h
-// (I2C, DHT22, RS-485 DE/RE, SD card). Defining them here fails the build.
-
-// --- RS-485 / Modbus (medidor de energia) ------------------------------
-#define MODBUS_SLAVE_ID 1   // "Numero de periferico" del medidor
-#define MODBUS_BAUD_RATE 9600
+// (I2C, DHT22, SD card, Ethernet). Defining them here fails the build.
 
 // --- Sampling ----------------------------------------------------------
 // Solo se usa en el PRIMER arranque, para sembrar NVS. Despues manda el setup.
