@@ -142,7 +142,7 @@ void test_empro_map_identity(void)
 
 void test_empro_map_fits_what_one_meter_read_can_fetch(void)
 {
-    TEST_ASSERT_EQUAL_UINT8(24, Meters::EMPRO.registerCount);
+    TEST_ASSERT_EQUAL_UINT8(12, Meters::EMPRO.registerCount);
     TEST_ASSERT_TRUE(Meters::EMPRO.registerCount <= MeasurementAccumulator::MAX_CHANNELS);
     TEST_ASSERT_TRUE(Meters::EMPRO.blockCount <= RegisterMap::MAX_BLOCKS);
 
@@ -188,11 +188,11 @@ void test_empro_map_addresses_and_units(void)
 {
     const RegisterDef *voltage = findEmpro(Channel::VOLTAGE, Tag::L1);
     const RegisterDef *powerTotal = findEmpro(Channel::POWER, Tag::TOTAL);
-    const RegisterDef *pfL3 = findEmpro(Channel::POWER_FACTOR, Tag::L3);
+    const RegisterDef *voltageL31 = findEmpro(Channel::VOLTAGE, Tag::L31);
     const RegisterDef *energy = findEmpro(Channel::ACTIVE_ENERGY, Tag::TOTAL);
     TEST_ASSERT_NOT_NULL(voltage);
     TEST_ASSERT_NOT_NULL(powerTotal);
-    TEST_ASSERT_NOT_NULL(pfL3);
+    TEST_ASSERT_NOT_NULL(voltageL31);
     TEST_ASSERT_NOT_NULL(energy);
 
     TEST_ASSERT_EQUAL_UINT16(32774, voltage->address);
@@ -200,11 +200,37 @@ void test_empro_map_addresses_and_units(void)
     TEST_ASSERT_EQUAL_UINT16(32790, powerTotal->address);
     TEST_ASSERT_EQUAL(Unit::KILOWATT, powerTotal->unit);
     TEST_ASSERT_EQUAL_FLOAT(0.001f, powerTotal->scale);
-    TEST_ASSERT_EQUAL_UINT16(32820, pfL3->address);
-    TEST_ASSERT_EQUAL(Unit::NONE, pfL3->unit);
+    TEST_ASSERT_EQUAL_UINT16(32772, voltageL31->address);
+    TEST_ASSERT_EQUAL(Unit::VOLT, voltageL31->unit);
     TEST_ASSERT_EQUAL_UINT16(37638, energy->address);
     TEST_ASSERT_EQUAL(Unit::KILOWATTHOUR, energy->unit);
     TEST_ASSERT_EQUAL_FLOAT(0.001f, energy->scale);
+}
+
+void test_empro_publishes_the_agreed_channel_set(void)
+{
+    struct Expected
+    {
+        const char *channel;
+        const char *tag;
+        uint16_t address;
+    };
+    const Expected expected[] = {
+        {Channel::VOLTAGE, Tag::L1, 32774},  {Channel::VOLTAGE, Tag::L2, 32776},
+        {Channel::VOLTAGE, Tag::L3, 32778},  {Channel::VOLTAGE, Tag::L12, 32768},
+        {Channel::VOLTAGE, Tag::L23, 32770}, {Channel::VOLTAGE, Tag::L31, 32772},
+        {Channel::CURRENT, Tag::L1, 32782},  {Channel::CURRENT, Tag::L2, 32784},
+        {Channel::CURRENT, Tag::L3, 32786},  {Channel::FREQUENCY, Tag::NONE, 32780},
+        {Channel::POWER, Tag::TOTAL, 32790}, {Channel::ACTIVE_ENERGY, Tag::TOTAL, 37638},
+    };
+
+    TEST_ASSERT_EQUAL_UINT8(sizeof(expected) / sizeof(expected[0]), Meters::EMPRO.registerCount);
+    for (const Expected &item : expected)
+    {
+        const RegisterDef *def = findEmpro(item.channel, item.tag);
+        TEST_ASSERT_NOT_NULL_MESSAGE(def, item.channel);
+        TEST_ASSERT_EQUAL_UINT16(item.address, def->address);
+    }
 }
 
 void test_empro_channel_and_tag_pairs_are_unique(void)
@@ -236,6 +262,7 @@ int main(void)
     RUN_TEST(test_every_empro_register_decodes_from_its_block);
     RUN_TEST(test_decode_is_invalid_when_the_map_declares_too_many_blocks);
     RUN_TEST(test_empro_map_addresses_and_units);
+    RUN_TEST(test_empro_publishes_the_agreed_channel_set);
     RUN_TEST(test_empro_channel_and_tag_pairs_are_unique);
     return UNITY_END();
 }
