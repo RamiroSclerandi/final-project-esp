@@ -1,6 +1,6 @@
 #pragma once
 
-class SdHistoryLog;
+class IHistoryLog;
 
 /**
  * @brief Composition seam for what differs between boards beyond pin numbers.
@@ -13,6 +13,6 @@ namespace Board
     /** @brief Board name for the boot banner, e.g. "esp32dev". */
     const char *name();
 
-    /** @brief The board's SD history log, or nullptr when it wires no SD card. */
-    SdHistoryLog *historyLog();
+    /** @brief The board's history log, or nullptr when it has none (no SD card). */
+    IHistoryLog *historyLog();
 }

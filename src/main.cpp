@@ -30,7 +30,7 @@
 #include "sensors/ModbusEnergyMeter.h"
 #include "storage/HistoryNaming.h"
 #include "storage/LittleFsBuffer.h"
-#include "storage/SdHistoryLog.h"
+#include "storage/IHistoryLog.h"
 #include "transport/WiFiMqttTransport.h"
 #include "transport/LoRaWANTransport.h"
 #include "MQTTManager.h"
@@ -179,11 +179,11 @@ static void enqueueHistory(const SensorReading &reading, size_t length)
 // Owns the SD card. Kept off core 0 so SD write peaks (~37 ms of SPI polling)
 // never compete with sampling or the WiFi stack there. Not on the watchdog:
 // a hung card must cost the backup, not reboot the node.
-// pvParameters is the board's SdHistoryLog (never nullptr here).
+// pvParameters is the board's IHistoryLog (never nullptr here).
 // ---------------------------------------------------------------------------
 static void historyTask(void *pvParameters)
 {
-    SdHistoryLog &historyLog = *static_cast<SdHistoryLog *>(pvParameters);
+    IHistoryLog &historyLog = *static_cast<IHistoryLog *>(pvParameters);
     static HistoryRecord record;
     char path[HistoryNaming::PATH_BUFFER_SIZE];
 
@@ -582,7 +582,7 @@ void setup()
         } });
 
     // 8. Create inter-task queue
-    SdHistoryLog *historyLog = Board::historyLog();
+    IHistoryLog *historyLog = Board::historyLog();
     dataQueue = xQueueCreate(10, sizeof(SensorReading));
     if (historyLog != nullptr)
     {

@@ -10,7 +10,7 @@ const char *Board::name()
     return BOARD_NAME;
 }
 
-SdHistoryLog *Board::historyLog()
+IHistoryLog *Board::historyLog()
 {
     return &sdHistoryLog;
 }
