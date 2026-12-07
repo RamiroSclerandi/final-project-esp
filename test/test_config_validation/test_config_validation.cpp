@@ -91,6 +91,50 @@ void test_subnet_mask_must_be_contiguous(void)
     TEST_ASSERT_FALSE(AddressValidation::isValidSubnetMask(empty));
 }
 
+void test_static_address_empty_ip_means_dhcp(void)
+{
+    TEST_ASSERT_EQUAL(AddressValidation::StaticAddress::DHCP,
+                      AddressValidation::checkStaticAddress("", "", ""));
+    // A leftover mask or gateway without an IP does not matter.
+    TEST_ASSERT_EQUAL(AddressValidation::StaticAddress::DHCP,
+                      AddressValidation::checkStaticAddress(nullptr, "255.255.255.0", "x"));
+}
+
+void test_static_address_accepts_ip_and_mask_without_gateway(void)
+{
+    TEST_ASSERT_EQUAL(AddressValidation::StaticAddress::VALID,
+                      AddressValidation::checkStaticAddress("10.10.0.2", "255.255.255.0", ""));
+    TEST_ASSERT_EQUAL(
+        AddressValidation::StaticAddress::VALID,
+        AddressValidation::checkStaticAddress("10.10.0.2", "255.255.255.0", "10.10.0.1"));
+}
+
+void test_static_address_requires_a_mask(void)
+{
+    // The direct-cable test: a static IP without a mask must never fall back to DHCP silently.
+    TEST_ASSERT_EQUAL(AddressValidation::StaticAddress::MISSING_MASK,
+                      AddressValidation::checkStaticAddress("10.10.0.2", "", ""));
+    TEST_ASSERT_EQUAL(AddressValidation::StaticAddress::MISSING_MASK,
+                      AddressValidation::checkStaticAddress("10.10.0.2", nullptr, nullptr));
+}
+
+void test_static_address_rejects_an_invalid_mask(void)
+{
+    TEST_ASSERT_EQUAL(AddressValidation::StaticAddress::INVALID_MASK,
+                      AddressValidation::checkStaticAddress("10.10.0.2", "255.0.255.0", ""));
+    TEST_ASSERT_EQUAL(AddressValidation::StaticAddress::INVALID_MASK,
+                      AddressValidation::checkStaticAddress("10.10.0.2", "255.255.255", ""));
+}
+
+void test_static_address_rejects_an_invalid_ip_or_gateway(void)
+{
+    TEST_ASSERT_EQUAL(AddressValidation::StaticAddress::INVALID_IP,
+                      AddressValidation::checkStaticAddress("10.10.0.256", "255.255.255.0", ""));
+    TEST_ASSERT_EQUAL(
+        AddressValidation::StaticAddress::INVALID_GATEWAY,
+        AddressValidation::checkStaticAddress("10.10.0.2", "255.255.255.0", "10.10.0"));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -103,5 +147,10 @@ int main(void)
     RUN_TEST(test_parse_port_accepts_the_range);
     RUN_TEST(test_parse_port_rejects_out_of_range_and_non_digits);
     RUN_TEST(test_subnet_mask_must_be_contiguous);
+    RUN_TEST(test_static_address_empty_ip_means_dhcp);
+    RUN_TEST(test_static_address_accepts_ip_and_mask_without_gateway);
+    RUN_TEST(test_static_address_requires_a_mask);
+    RUN_TEST(test_static_address_rejects_an_invalid_mask);
+    RUN_TEST(test_static_address_rejects_an_invalid_ip_or_gateway);
     return UNITY_END();
 }

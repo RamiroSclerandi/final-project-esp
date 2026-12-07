@@ -38,9 +38,12 @@ namespace
 
 const MeterMap Meters::EMPRO = {
     "EMPRO",
-    0x03,   // FC03; the EMpro answers FC04 the same way
-    255,    // ignored by the EMpro over TCP; 255 is the Modbus TCP convention
-    BLOCKS, // blocks
+    0x03, // FC03; the EMpro answers FC04 the same way
+    // The EMpro ignores the unit id for addressing but echoes it back, and the
+    // parser requires that echo. 255 (the Modbus TCP convention) is the id the
+    // meter was validated with in HALLAZGOS.md section 4.
+    255,
+    BLOCKS,                                   // blocks
     sizeof(BLOCKS) / sizeof(BLOCKS[0]),       // blockCount
     REGISTERS,                                // registers
     sizeof(REGISTERS) / sizeof(REGISTERS[0]), // registerCount

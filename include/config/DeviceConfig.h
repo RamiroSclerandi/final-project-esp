@@ -61,9 +61,6 @@ namespace NetworkKey
     constexpr const char *EthGateway = "ethGw";
 }
 
-/** Standard Modbus TCP port, used until another is configured. */
-constexpr uint16_t DEFAULT_METER_PORT = 502;
-
 /**
  * @brief Runtime configuration, persisted in NVS under the "datalogger"
  *        namespace so it survives reboots, deep sleep and firmware updates.
@@ -131,7 +128,7 @@ public:
     /** @return true if a value is stored for this key. */
     bool hasCredential(const char *key) const;
 
-    /** @brief TCP port of the Modbus meter; DEFAULT_METER_PORT until set. */
+    /** @brief TCP port of the Modbus meter; ModbusTcp::DEFAULT_PORT until set. */
     uint16_t meterPort() const;
     void setMeterPort(uint16_t port);
 

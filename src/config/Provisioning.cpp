@@ -225,35 +225,85 @@ namespace
     }
 
     /**
-     * Edits a stored IPv4 address. Only a valid dotted quad (and, for a mask,
-     * a contiguous one) is saved; "-" clears an optional value.
+     * Reads an IPv4 address for `label`. Only a valid dotted quad (and, for a
+     * mask, a contiguous one) is accepted; "-" clears an optional value.
+     * @return true with `out` holding the new text ("" when cleared).
      */
-    void editAddress(DeviceConfig &config, const char *key, const char *label, bool isMask,
-                     bool isOptional)
+    bool readAddressInput(const char *label, bool isMask, bool isOptional, char *out,
+                          size_t outSize)
     {
-        char buffer[CREDENTIAL_MAX_LENGTH];
         Serial.printf("\n\n  %s (Enter = sin cambios%s): ", label,
                       isOptional ? ", - = borrar" : "");
-        if (!readLine(buffer, sizeof(buffer), false))
+        if (!readLine(out, outSize, false))
         {
             Serial.println("  Sin cambios.");
-            return;
+            return false;
         }
-        if (isOptional && strcmp(buffer, "-") == 0)
+        if (isOptional && strcmp(out, "-") == 0)
         {
-            config.setCredential(key, "");
-            Serial.printf("  %s borrado.\n", label);
-            return;
+            out[0] = '\0';
+            return true;
         }
         uint8_t octets[4];
-        if (!AddressValidation::parseIpv4(buffer, octets) ||
+        if (!AddressValidation::parseIpv4(out, octets) ||
             (isMask && !AddressValidation::isValidSubnetMask(octets)))
         {
-            Serial.printf("  \"%s\" no es valido, sin cambios.\n", buffer);
+            Serial.printf("  \"%s\" no es valido, sin cambios.\n", out);
+            return false;
+        }
+        return true;
+    }
+
+    void editMeterIp(DeviceConfig &config)
+    {
+        char value[CREDENTIAL_MAX_LENGTH];
+        if (readAddressInput("IP del medidor", false, false, value, sizeof(value)))
+        {
+            config.setCredential(NetworkKey::MeterIp, value);
+            Serial.println("  IP del medidor actualizada.");
+        }
+    }
+
+    /**
+     * Edits one field of the W5500 static address set. A change that would
+     * leave a static IP without a usable mask is refused, because the board
+     * would then have no address at all on a direct cable.
+     */
+    void editEthernetField(DeviceConfig &config, const char *key, const char *label, bool isMask)
+    {
+        char ip[CREDENTIAL_MAX_LENGTH];
+        char mask[CREDENTIAL_MAX_LENGTH];
+        char gateway[CREDENTIAL_MAX_LENGTH];
+        config.credential(NetworkKey::EthIp, ip, sizeof(ip), nullptr);
+        config.credential(NetworkKey::EthMask, mask, sizeof(mask), nullptr);
+        config.credential(NetworkKey::EthGateway, gateway, sizeof(gateway), nullptr);
+
+        const bool isIp = strcmp(key, NetworkKey::EthIp) == 0;
+        char *target = isIp ? ip : (isMask ? mask : gateway);
+        if (!readAddressInput(label, isMask, true, target, CREDENTIAL_MAX_LENGTH))
+        {
             return;
         }
-        config.setCredential(key, buffer);
-        Serial.printf("  %s actualizado.\n", label);
+
+        using AddressValidation::StaticAddress;
+        StaticAddress result = AddressValidation::checkStaticAddress(ip, mask, gateway);
+        if (isIp && result == StaticAddress::MISSING_MASK &&
+            readAddressInput("Mascara del W5500 (obligatoria con IP fija)", true, false, mask,
+                             sizeof(mask)))
+        {
+            result = AddressValidation::checkStaticAddress(ip, mask, gateway);
+        }
+        if (result != StaticAddress::VALID && result != StaticAddress::DHCP)
+        {
+            Serial.printf("  No se guarda: %s.\n",
+                          AddressValidation::describeStaticAddress(result));
+            return;
+        }
+        config.setCredential(NetworkKey::EthIp, ip);
+        config.setCredential(NetworkKey::EthMask, mask);
+        config.setCredential(NetworkKey::EthGateway, gateway);
+        Serial.printf("  %s actualizado (%s).\n", label,
+                      AddressValidation::describeStaticAddress(result));
     }
 
     void editMeterPort(DeviceConfig &config)
@@ -282,7 +332,7 @@ namespace
         {
         case 'd':
         case 'D':
-            editAddress(config, NetworkKey::MeterIp, "IP del medidor", false, false);
+            editMeterIp(config);
             return true;
         case 'e':
         case 'E':
@@ -290,15 +340,15 @@ namespace
             return true;
         case 'f':
         case 'F':
-            editAddress(config, NetworkKey::EthIp, "IP fija del W5500", false, true);
+            editEthernetField(config, NetworkKey::EthIp, "IP fija del W5500", false);
             return true;
         case 'g':
         case 'G':
-            editAddress(config, NetworkKey::EthMask, "Mascara del W5500", true, true);
+            editEthernetField(config, NetworkKey::EthMask, "Mascara del W5500", true);
             return true;
         case 'h':
         case 'H':
-            editAddress(config, NetworkKey::EthGateway, "Gateway del W5500", false, true);
+            editEthernetField(config, NetworkKey::EthGateway, "Gateway del W5500", false);
             return true;
         default:
             return false;

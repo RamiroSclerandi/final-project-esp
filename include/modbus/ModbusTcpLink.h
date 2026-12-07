@@ -26,7 +26,6 @@ public:
      */
     static constexpr uint32_t CONNECT_TIMEOUT_MS = 2000;
     static constexpr uint32_t RESPONSE_TIMEOUT_MS = 1500;
-    static constexpr uint16_t DEFAULT_PORT = 502;
 
     explicit ModbusTcpLink(Client &client);
 

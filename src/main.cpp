@@ -144,7 +144,7 @@ static void enqueueHistory(const SensorReading &reading, size_t length)
         return;
     }
 
-    static HistoryRecord record; // single caller (sensorTask); keeps 1 KB off its stack
+    static HistoryRecord record; // single caller (sensorTask); keeps ~2.5 KB off its stack
     // Flag first: if the clock syncs in between, a pre-sync epoch must not be
     // filed as a dated day (it would land in 1970-01-01).
     record.isClockSynced = DeviceInfo::isClockSynced();

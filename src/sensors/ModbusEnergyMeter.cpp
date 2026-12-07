@@ -6,7 +6,7 @@
 
 ModbusEnergyMeter::ModbusEnergyMeter(IModbusLink &link, const MeterMap &map)
     : _link(link), _map(map), _isMapUsable(false), _words{}, _blockWords{}, _blockOk{},
-      _lastStatus{}
+      _lastStatus{}, _hasLoggedStatus{}
 {
 }
 
@@ -73,12 +73,14 @@ bool ModbusEnergyMeter::read()
 
 void ModbusEnergyMeter::logBlockChange(uint8_t block, ModbusStatus status)
 {
-    // Only on change: a meter that stays down must not flood the console on
-    // every sampling round.
-    if (status == _lastStatus[block])
+    // The first read of each block is always logged, so a meter that answers at
+    // boot says so; after that only changes, so one that stays down does not
+    // flood the console on every sampling round.
+    if (_hasLoggedStatus[block] && status == _lastStatus[block])
     {
         return;
     }
+    _hasLoggedStatus[block] = true;
     _lastStatus[block] = status;
     if (status == ModbusStatus::OK)
     {

@@ -41,4 +41,5 @@ private:
     uint16_t *_blockWords[RegisterMap::MAX_BLOCKS];
     bool _blockOk[RegisterMap::MAX_BLOCKS];
     ModbusStatus _lastStatus[RegisterMap::MAX_BLOCKS];
+    bool _hasLoggedStatus[RegisterMap::MAX_BLOCKS]; ///< false until a block's first read
 };

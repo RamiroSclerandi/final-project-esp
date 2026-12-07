@@ -21,6 +21,9 @@ namespace ModbusTcp
     /** Largest valid read response: MBAP + function + byte count + data. */
     constexpr size_t MAX_READ_RESPONSE_SIZE = MBAP_HEADER_SIZE + 2 + MAX_READ_REGISTERS * 2;
 
+    /** Standard Modbus TCP port, used until another is configured. */
+    constexpr uint16_t DEFAULT_PORT = 502;
+
     enum class ParseStatus : uint8_t
     {
         OK,

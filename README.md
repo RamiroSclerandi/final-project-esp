@@ -47,7 +47,8 @@ En el menú de setup (solo aparecen en la XIAO):
 - `4) Medidor Modbus`: activarlo.
 - `d) Medidor IP` y `e) Medidor puerto` (por defecto 502): dirección del EMpro.
 - `f) W5500 IP fija`, `g) W5500 mascara`, `h) W5500 gateway`: opcionales. Vacío = DHCP;
-  `-` borra el valor. El gateway puede quedar vacío si el medidor está en la misma red.
+  `-` borra el valor. Una IP fija exige máscara (el menú la pide); el gateway puede quedar
+  vacío si el medidor está en la misma red.
 
 Cada lectura publica 12 canales (`src/sensors/meters/EmproMap.cpp`): tensiones L-N y L-L,
 corrientes, frecuencia, potencia activa total (kW) y energía activa importada (kWh). Si el

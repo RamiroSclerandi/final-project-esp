@@ -1,6 +1,7 @@
 #include "config/DeviceConfig.h"
 
 #include "core/ConfigLimits.h"
+#include "modbus/ModbusTcpFrame.h"
 
 #include <Arduino.h>
 
@@ -161,8 +162,8 @@ bool DeviceConfig::hasCredential(const char *key) const
 uint16_t DeviceConfig::meterPort() const
 {
     // 0 is never a valid port; treat a stored 0 like no value at all.
-    const uint16_t stored = _prefs.getUShort(KEY_METER_PORT, DEFAULT_METER_PORT);
-    return stored != 0 ? stored : DEFAULT_METER_PORT;
+    const uint16_t stored = _prefs.getUShort(KEY_METER_PORT, ModbusTcp::DEFAULT_PORT);
+    return stored != 0 ? stored : ModbusTcp::DEFAULT_PORT;
 }
 
 void DeviceConfig::setMeterPort(uint16_t port)

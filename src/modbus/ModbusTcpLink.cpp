@@ -17,7 +17,7 @@ static_assert(RegisterMap::MAX_BLOCKS *
               "A worst-case meter read must stay under half the task watchdog timeout");
 
 ModbusTcpLink::ModbusTcpLink(Client &client)
-    : _client(client), _server(), _port(DEFAULT_PORT), _transactionId(0), _frame{}
+    : _client(client), _server(), _port(ModbusTcp::DEFAULT_PORT), _transactionId(0), _frame{}
 {
 }
 

@@ -40,6 +40,10 @@ namespace
             hasEthernetAddress.store(true);
             break;
         case ARDUINO_EVENT_ETH_LOST_IP:
+            // The cable may still be in: a DHCP lease that expired, not a link down.
+            Serial.println("[ETH] IP perdida (el cable sigue conectado).");
+            hasEthernetAddress.store(false);
+            break;
         case ARDUINO_EVENT_ETH_DISCONNECTED:
             Serial.println("[ETH] Cable desconectado (link down).");
             hasEthernetAddress.store(false);
@@ -67,18 +71,26 @@ namespace
         return true;
     }
 
-    /** Static IP when one is stored (the bench test puts the W5500 on its own subnet). */
-    void applyEthernetAddress(const DeviceConfig &config)
+    /** Checks the stored W5500 static address set as provisioning would. */
+    AddressValidation::StaticAddress checkStoredAddress(const DeviceConfig &config)
+    {
+        char ip[CREDENTIAL_MAX_LENGTH];
+        char mask[CREDENTIAL_MAX_LENGTH];
+        char gateway[CREDENTIAL_MAX_LENGTH];
+        config.credential(NetworkKey::EthIp, ip, sizeof(ip), nullptr);
+        config.credential(NetworkKey::EthMask, mask, sizeof(mask), nullptr);
+        config.credential(NetworkKey::EthGateway, gateway, sizeof(gateway), nullptr);
+        return AddressValidation::checkStaticAddress(ip, mask, gateway);
+    }
+
+    /** Static IP (the bench test puts the W5500 on its own subnet); only for a VALID set. */
+    void applyStaticAddress(const DeviceConfig &config)
     {
         IPAddress address;
         IPAddress mask;
-        if (!readAddress(config, NetworkKey::EthIp, address) ||
-            !readAddress(config, NetworkKey::EthMask, mask))
-        {
-            Serial.println("[ETH] Modo DHCP: esperando IP...");
-            return;
-        }
         IPAddress gateway; // 0.0.0.0 when unset: a direct cable needs none
+        readAddress(config, NetworkKey::EthIp, address);
+        readAddress(config, NetworkKey::EthMask, mask);
         readAddress(config, NetworkKey::EthGateway, gateway);
         ETH.config(address, gateway, mask);
         Serial.printf("[ETH] IP fija %s / %s, gateway %s\n", address.toString().c_str(),
@@ -112,6 +124,18 @@ bool Board::beginNetwork(const DeviceConfig &config)
     meterClient.setConnectionTimeout(ModbusTcpLink::CONNECT_TIMEOUT_MS);
     configureMeterLink(config);
 
+    // A static IP with a broken mask or gateway would otherwise end up on DHCP,
+    // which on a direct cable never answers: refuse loudly instead.
+    const AddressValidation::StaticAddress address = checkStoredAddress(config);
+    const bool isStatic = address == AddressValidation::StaticAddress::VALID;
+    if (!isStatic && address != AddressValidation::StaticAddress::DHCP)
+    {
+        Serial.printf("[ETH] ERROR: IP fija del W5500 incompleta: %s. W5500 sin iniciar; "
+                      "corregilo en el setup.\n",
+                      AddressValidation::describeStaticAddress(address));
+        return false;
+    }
+
     Network.onEvent(onNetworkEvent);
     // W5500 on SPI3 without INT (polling), so GPIO 44 stays free. This is the
     // spi_host_device_t overload proven in experiments/w5500_test; the
@@ -122,7 +146,14 @@ bool Board::beginNetwork(const DeviceConfig &config)
         Serial.println("[ETH] ERROR: el W5500 no inicio. Revisar cableado y alimentacion.");
         return false;
     }
-    applyEthernetAddress(config);
+    if (isStatic)
+    {
+        applyStaticAddress(config);
+    }
+    else
+    {
+        Serial.println("[ETH] Modo DHCP: esperando IP...");
+    }
     return true;
 }
 

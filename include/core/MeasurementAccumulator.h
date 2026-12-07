@@ -38,7 +38,8 @@ class MeasurementAccumulator
 public:
     /**
      * Upper bound on distinct channels. The largest configuration today is the
-     * EMpro meter (12) plus the BMP280 (2) and the DHT22 (2).
+     * XIAO with the EMpro (12) and the BMP280 (2): 14 channels, the case
+     * test_payload_size encodes. The rest is headroom for another sensor.
      */
     static constexpr uint8_t MAX_CHANNELS = 32;
 

@@ -101,4 +101,68 @@ namespace AddressValidation
         // A contiguous mask inverts to 2^k - 1, so adding one leaves no shared bit.
         return mask != 0 && (inverted & (inverted + 1)) == 0;
     }
+
+    /** @brief Outcome of checking the stored W5500 static address set. */
+    enum class StaticAddress : uint8_t
+    {
+        DHCP,            ///< No static IP stored: the interface uses DHCP.
+        VALID,           ///< IP and mask valid; gateway empty or valid.
+        INVALID_IP,      ///< A static IP is stored but is not a dotted quad.
+        MISSING_MASK,    ///< A static IP without a mask: never silently fall back to DHCP.
+        INVALID_MASK,    ///< Not a dotted quad, or not a contiguous mask.
+        INVALID_GATEWAY, ///< A gateway is stored but is not a dotted quad.
+    };
+
+    /**
+     * @brief Checks a static IP, mask and optional gateway as stored (text,
+     *        empty or nullptr when unset). An empty IP means DHCP, whatever
+     *        the other two hold.
+     */
+    inline StaticAddress checkStaticAddress(const char *ip, const char *mask, const char *gateway)
+    {
+        uint8_t octets[4];
+        if (ip == nullptr || ip[0] == '\0')
+        {
+            return StaticAddress::DHCP;
+        }
+        if (!parseIpv4(ip, octets))
+        {
+            return StaticAddress::INVALID_IP;
+        }
+        if (mask == nullptr || mask[0] == '\0')
+        {
+            return StaticAddress::MISSING_MASK;
+        }
+        if (!parseIpv4(mask, octets) || !isValidSubnetMask(octets))
+        {
+            return StaticAddress::INVALID_MASK;
+        }
+        const bool hasGateway = gateway != nullptr && gateway[0] != '\0';
+        if (hasGateway && !parseIpv4(gateway, octets))
+        {
+            return StaticAddress::INVALID_GATEWAY;
+        }
+        return StaticAddress::VALID;
+    }
+
+    /** @return What is wrong with a stored static address set, for serial messages. */
+    inline const char *describeStaticAddress(StaticAddress result)
+    {
+        switch (result)
+        {
+        case StaticAddress::DHCP:
+            return "DHCP";
+        case StaticAddress::VALID:
+            return "IP fija valida";
+        case StaticAddress::INVALID_IP:
+            return "la IP fija no es valida (opcion f)";
+        case StaticAddress::MISSING_MASK:
+            return "falta la mascara (opcion g)";
+        case StaticAddress::INVALID_MASK:
+            return "la mascara no es valida (opcion g)";
+        case StaticAddress::INVALID_GATEWAY:
+            return "el gateway no es valido (opcion h)";
+        }
+        return "estado desconocido";
+    }
 }
