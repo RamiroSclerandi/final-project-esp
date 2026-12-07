@@ -6,7 +6,7 @@
 namespace
 {
     constexpr RegisterType F32 = RegisterType::FLOAT32_LOW_WORD_FIRST;
-    constexpr float KILO = 0.001f;
+    constexpr float TO_KILO = 0.001f; // W -> kW, Wh -> kWh
 
     // Two reads per cycle, both under the 125-register protocol limit:
     // instantaneous values 32768-32836, non-resettable energy 37638-37713.
@@ -31,8 +31,8 @@ namespace
         {32784, F32, 1.0f, Channel::CURRENT, Tag::L2, Unit::AMPERE},
         {32786, F32, 1.0f, Channel::CURRENT, Tag::L3, Unit::AMPERE},
         {32780, F32, 1.0f, Channel::FREQUENCY, Tag::NONE, Unit::HERTZ},
-        {32790, F32, KILO, Channel::POWER, Tag::TOTAL, Unit::KILOWATT},
-        {37638, F32, KILO, Channel::ACTIVE_ENERGY, Tag::TOTAL, Unit::KILOWATTHOUR},
+        {32790, F32, TO_KILO, Channel::POWER, Tag::TOTAL, Unit::KILOWATT},
+        {37638, F32, TO_KILO, Channel::ACTIVE_ENERGY, Tag::TOTAL, Unit::KILOWATTHOUR},
     };
 }
 

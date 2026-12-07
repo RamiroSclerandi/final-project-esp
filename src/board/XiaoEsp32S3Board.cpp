@@ -12,19 +12,23 @@
 #include <NetworkClient.h>
 #include <WiFi.h>
 
-#include <atomic>
-
 namespace
 {
+    /** The W5500 can carry the meter connection: link up and an address (DHCP or static). */
+    bool isEthernetReady()
+    {
+        return ETH.linkUp() && ETH.hasIP();
+    }
+
     // The meter's TCP socket. Client::connect() has no timeout argument, so the
     // link's connect budget is set here, where the concrete client is known.
     NetworkClient meterClient;
-    ModbusTcpLink meterLink(meterClient);
+    ModbusTcpLink meterLink(meterClient, isEthernetReady);
 
-    std::atomic<bool> hasEthernetAddress(false);
     bool hasLoggedNetworkState = false;
 
-    // Runs on the network event task: log and flag only, never block.
+    // Runs on the network event task: log only, never block. Readiness is read
+    // from the interface itself (isEthernetReady), not tracked from events.
     void onNetworkEvent(arduino_event_id_t event, arduino_event_info_t)
     {
         switch (event)
@@ -37,20 +41,16 @@ namespace
             break;
         case ARDUINO_EVENT_ETH_GOT_IP:
             Serial.printf("[ETH] IP %s\n", ETH.localIP().toString().c_str());
-            hasEthernetAddress.store(true);
             break;
         case ARDUINO_EVENT_ETH_LOST_IP:
             // The cable may still be in: a DHCP lease that expired, not a link down.
             Serial.println("[ETH] IP perdida (el cable sigue conectado).");
-            hasEthernetAddress.store(false);
             break;
         case ARDUINO_EVENT_ETH_DISCONNECTED:
             Serial.println("[ETH] Cable desconectado (link down).");
-            hasEthernetAddress.store(false);
             break;
         case ARDUINO_EVENT_ETH_STOP:
             Serial.println("[ETH] W5500 detenido.");
-            hasEthernetAddress.store(false);
             break;
         default:
             break;
@@ -164,7 +164,7 @@ IModbusLink *Board::modbusLink()
 
 void Board::logNetworkState()
 {
-    if (hasLoggedNetworkState || !hasEthernetAddress.load() || !WiFi.isConnected())
+    if (hasLoggedNetworkState || !isEthernetReady() || !WiFi.isConnected())
     {
         return;
     }

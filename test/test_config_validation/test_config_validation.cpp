@@ -135,6 +135,44 @@ void test_static_address_rejects_an_invalid_ip_or_gateway(void)
         AddressValidation::checkStaticAddress("10.10.0.2", "255.255.255.0", "10.10.0"));
 }
 
+void test_parse_address_rejects_the_zero_host(void)
+{
+    // 0.0.0.0 means "no address": never valid for the meter or a W5500 static IP.
+    uint8_t octets[4] = {9, 9, 9, 9};
+    TEST_ASSERT_FALSE(
+        AddressValidation::parseAddress("0.0.0.0", AddressValidation::AddressRole::HOST, octets));
+    TEST_ASSERT_EQUAL_UINT8(9, octets[0]);
+    TEST_ASSERT_TRUE(
+        AddressValidation::parseAddress("10.10.0.1", AddressValidation::AddressRole::HOST, octets));
+}
+
+void test_parse_address_allows_a_zero_gateway(void)
+{
+    uint8_t octets[4];
+    TEST_ASSERT_TRUE(AddressValidation::parseAddress(
+        "0.0.0.0", AddressValidation::AddressRole::GATEWAY, octets));
+}
+
+void test_parse_address_requires_a_contiguous_mask(void)
+{
+    uint8_t octets[4];
+    TEST_ASSERT_TRUE(AddressValidation::parseAddress("255.255.255.0",
+                                                     AddressValidation::AddressRole::MASK, octets));
+    TEST_ASSERT_FALSE(AddressValidation::parseAddress(
+        "255.0.255.0", AddressValidation::AddressRole::MASK, octets));
+    TEST_ASSERT_FALSE(
+        AddressValidation::parseAddress("0.0.0.0", AddressValidation::AddressRole::MASK, octets));
+}
+
+void test_static_address_rejects_the_zero_ip(void)
+{
+    TEST_ASSERT_EQUAL(AddressValidation::StaticAddress::INVALID_IP,
+                      AddressValidation::checkStaticAddress("0.0.0.0", "255.255.255.0", ""));
+    TEST_ASSERT_EQUAL(
+        AddressValidation::StaticAddress::VALID,
+        AddressValidation::checkStaticAddress("10.10.0.2", "255.255.255.0", "0.0.0.0"));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -152,5 +190,9 @@ int main(void)
     RUN_TEST(test_static_address_requires_a_mask);
     RUN_TEST(test_static_address_rejects_an_invalid_mask);
     RUN_TEST(test_static_address_rejects_an_invalid_ip_or_gateway);
+    RUN_TEST(test_parse_address_rejects_the_zero_host);
+    RUN_TEST(test_parse_address_allows_a_zero_gateway);
+    RUN_TEST(test_parse_address_requires_a_contiguous_mask);
+    RUN_TEST(test_static_address_rejects_the_zero_ip);
     return UNITY_END();
 }

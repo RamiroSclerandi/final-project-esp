@@ -102,12 +102,45 @@ namespace AddressValidation
         return mask != 0 && (inverted & (inverted + 1)) == 0;
     }
 
+    /** @brief What an address is for, which decides the values it may take. */
+    enum class AddressRole : uint8_t
+    {
+        HOST,    ///< The meter or a W5500 static IP: 0.0.0.0 is not an address.
+        MASK,    ///< A contiguous, non-empty subnet mask.
+        GATEWAY, ///< Any dotted quad; 0.0.0.0 means "no gateway".
+    };
+
+    /**
+     * @brief Parses `text` as an address for `role`.
+     * @return false when it is not a dotted quad or not valid for the role;
+     *         `octets` is written only on success.
+     */
+    inline bool parseAddress(const char *text, AddressRole role, uint8_t octets[4])
+    {
+        uint8_t parsed[4];
+        if (!parseIpv4(text, parsed))
+        {
+            return false;
+        }
+        const bool isZero = (parsed[0] | parsed[1] | parsed[2] | parsed[3]) == 0;
+        if ((role == AddressRole::HOST && isZero) ||
+            (role == AddressRole::MASK && !isValidSubnetMask(parsed)))
+        {
+            return false;
+        }
+        for (uint8_t i = 0; i < 4; i++)
+        {
+            octets[i] = parsed[i];
+        }
+        return true;
+    }
+
     /** @brief Outcome of checking the stored W5500 static address set. */
     enum class StaticAddress : uint8_t
     {
         DHCP,            ///< No static IP stored: the interface uses DHCP.
         VALID,           ///< IP and mask valid; gateway empty or valid.
-        INVALID_IP,      ///< A static IP is stored but is not a dotted quad.
+        INVALID_IP,      ///< A static IP is stored but is not a usable host address.
         MISSING_MASK,    ///< A static IP without a mask: never silently fall back to DHCP.
         INVALID_MASK,    ///< Not a dotted quad, or not a contiguous mask.
         INVALID_GATEWAY, ///< A gateway is stored but is not a dotted quad.
@@ -125,7 +158,7 @@ namespace AddressValidation
         {
             return StaticAddress::DHCP;
         }
-        if (!parseIpv4(ip, octets))
+        if (!parseAddress(ip, AddressRole::HOST, octets))
         {
             return StaticAddress::INVALID_IP;
         }
@@ -133,12 +166,12 @@ namespace AddressValidation
         {
             return StaticAddress::MISSING_MASK;
         }
-        if (!parseIpv4(mask, octets) || !isValidSubnetMask(octets))
+        if (!parseAddress(mask, AddressRole::MASK, octets))
         {
             return StaticAddress::INVALID_MASK;
         }
         const bool hasGateway = gateway != nullptr && gateway[0] != '\0';
-        if (hasGateway && !parseIpv4(gateway, octets))
+        if (hasGateway && !parseAddress(gateway, AddressRole::GATEWAY, octets))
         {
             return StaticAddress::INVALID_GATEWAY;
         }

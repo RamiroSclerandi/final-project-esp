@@ -13,8 +13,10 @@
  * two-channel BMP280 uses. Supporting another meter model means another map;
  * another wire (RTU over RS-485) means another link. Neither touches this class.
  *
- * One read() issues one transaction per map block. A block that fails marks
- * only its own channels invalid, and never as a 0 reading.
+ * One read() issues one transaction per map block. Channels of a failed block
+ * are invalid, never a 0 reading. Over TCP a timeout or bad frame also drops
+ * the connection, so the link's backoff skips the remaining blocks of that
+ * round: one failure usually invalidates every channel until the reconnect.
  */
 class ModbusEnergyMeter : public ISensor
 {

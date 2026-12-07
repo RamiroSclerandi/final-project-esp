@@ -16,8 +16,9 @@ static_assert(RegisterMap::MAX_BLOCKS *
                   WatchdogConfig::TIMEOUT_S * 1000UL / 2,
               "A worst-case meter read must stay under half the task watchdog timeout");
 
-ModbusTcpLink::ModbusTcpLink(Client &client)
-    : _client(client), _server(), _port(ModbusTcp::DEFAULT_PORT), _transactionId(0), _frame{}
+ModbusTcpLink::ModbusTcpLink(Client &client, ReadinessCheck isNetworkReady)
+    : _client(client), _isNetworkReady(isNetworkReady), _server(), _port(ModbusTcp::DEFAULT_PORT),
+      _transactionId(0), _frame{}
 {
 }
 
@@ -85,6 +86,16 @@ ModbusStatus ModbusTcpLink::readRegisters(uint8_t unitId, uint8_t functionCode, 
 
 bool ModbusTcpLink::ensureConnected()
 {
+    // Interface down (no W5500, no address yet, cable out): never dial. A dial
+    // would wait out the connect timeout on sensorTask, or leave over WiFi.
+    if (_isNetworkReady != nullptr && !_isNetworkReady())
+    {
+        if (_client.connected())
+        {
+            _client.stop(); // a socket on a dead interface only times out later
+        }
+        return false;
+    }
     if (_client.connected())
     {
         return true;

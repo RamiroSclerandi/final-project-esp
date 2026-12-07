@@ -225,12 +225,12 @@ namespace
     }
 
     /**
-     * Reads an IPv4 address for `label`. Only a valid dotted quad (and, for a
-     * mask, a contiguous one) is accepted; "-" clears an optional value.
+     * Reads an IPv4 address for `label`, accepted only when valid for `role`
+     * (see AddressValidation::AddressRole); "-" clears an optional value.
      * @return true with `out` holding the new text ("" when cleared).
      */
-    bool readAddressInput(const char *label, bool isMask, bool isOptional, char *out,
-                          size_t outSize)
+    bool readAddressInput(const char *label, AddressValidation::AddressRole role, bool isOptional,
+                          char *out, size_t outSize)
     {
         Serial.printf("\n\n  %s (Enter = sin cambios%s): ", label,
                       isOptional ? ", - = borrar" : "");
@@ -245,8 +245,7 @@ namespace
             return true;
         }
         uint8_t octets[4];
-        if (!AddressValidation::parseIpv4(out, octets) ||
-            (isMask && !AddressValidation::isValidSubnetMask(octets)))
+        if (!AddressValidation::parseAddress(out, role, octets))
         {
             Serial.printf("  \"%s\" no es valido, sin cambios.\n", out);
             return false;
@@ -257,11 +256,70 @@ namespace
     void editMeterIp(DeviceConfig &config)
     {
         char value[CREDENTIAL_MAX_LENGTH];
-        if (readAddressInput("IP del medidor", false, false, value, sizeof(value)))
+        if (readAddressInput("IP del medidor", AddressValidation::AddressRole::HOST, false, value,
+                             sizeof(value)))
         {
             config.setCredential(NetworkKey::MeterIp, value);
             Serial.println("  IP del medidor actualizada.");
         }
+    }
+
+    /** One field of the W5500 static address set. */
+    enum class EthernetField : uint8_t
+    {
+        IP,
+        MASK,
+        GATEWAY,
+    };
+
+    /** The three stored fields, edited together so they are checked as one set. */
+    struct EthernetAddress
+    {
+        char ip[CREDENTIAL_MAX_LENGTH];
+        char mask[CREDENTIAL_MAX_LENGTH];
+        char gateway[CREDENTIAL_MAX_LENGTH];
+    };
+
+    const char *ethernetFieldLabel(EthernetField field)
+    {
+        switch (field)
+        {
+        case EthernetField::IP:
+            return "IP fija del W5500";
+        case EthernetField::MASK:
+            return "Mascara del W5500";
+        case EthernetField::GATEWAY:
+            return "Gateway del W5500";
+        }
+        return "W5500";
+    }
+
+    AddressValidation::AddressRole ethernetFieldRole(EthernetField field)
+    {
+        switch (field)
+        {
+        case EthernetField::IP:
+            return AddressValidation::AddressRole::HOST;
+        case EthernetField::MASK:
+            return AddressValidation::AddressRole::MASK;
+        case EthernetField::GATEWAY:
+            return AddressValidation::AddressRole::GATEWAY;
+        }
+        return AddressValidation::AddressRole::HOST;
+    }
+
+    char *ethernetFieldText(EthernetAddress &address, EthernetField field)
+    {
+        switch (field)
+        {
+        case EthernetField::IP:
+            return address.ip;
+        case EthernetField::MASK:
+            return address.mask;
+        case EthernetField::GATEWAY:
+            return address.gateway;
+        }
+        return address.ip;
     }
 
     /**
@@ -269,29 +327,31 @@ namespace
      * leave a static IP without a usable mask is refused, because the board
      * would then have no address at all on a direct cable.
      */
-    void editEthernetField(DeviceConfig &config, const char *key, const char *label, bool isMask)
+    void editEthernetField(DeviceConfig &config, EthernetField field)
     {
-        char ip[CREDENTIAL_MAX_LENGTH];
-        char mask[CREDENTIAL_MAX_LENGTH];
-        char gateway[CREDENTIAL_MAX_LENGTH];
-        config.credential(NetworkKey::EthIp, ip, sizeof(ip), nullptr);
-        config.credential(NetworkKey::EthMask, mask, sizeof(mask), nullptr);
-        config.credential(NetworkKey::EthGateway, gateway, sizeof(gateway), nullptr);
+        EthernetAddress address;
+        config.credential(NetworkKey::EthIp, address.ip, sizeof(address.ip), nullptr);
+        config.credential(NetworkKey::EthMask, address.mask, sizeof(address.mask), nullptr);
+        config.credential(NetworkKey::EthGateway, address.gateway, sizeof(address.gateway),
+                          nullptr);
 
-        const bool isIp = strcmp(key, NetworkKey::EthIp) == 0;
-        char *target = isIp ? ip : (isMask ? mask : gateway);
-        if (!readAddressInput(label, isMask, true, target, CREDENTIAL_MAX_LENGTH))
+        const char *label = ethernetFieldLabel(field);
+        if (!readAddressInput(label, ethernetFieldRole(field), true,
+                              ethernetFieldText(address, field), CREDENTIAL_MAX_LENGTH))
         {
             return;
         }
 
         using AddressValidation::StaticAddress;
-        StaticAddress result = AddressValidation::checkStaticAddress(ip, mask, gateway);
-        if (isIp && result == StaticAddress::MISSING_MASK &&
-            readAddressInput("Mascara del W5500 (obligatoria con IP fija)", true, false, mask,
-                             sizeof(mask)))
+        StaticAddress result =
+            AddressValidation::checkStaticAddress(address.ip, address.mask, address.gateway);
+        if (field == EthernetField::IP && result == StaticAddress::MISSING_MASK &&
+            readAddressInput("Mascara del W5500 (obligatoria con IP fija)",
+                             AddressValidation::AddressRole::MASK, false, address.mask,
+                             sizeof(address.mask)))
         {
-            result = AddressValidation::checkStaticAddress(ip, mask, gateway);
+            result =
+                AddressValidation::checkStaticAddress(address.ip, address.mask, address.gateway);
         }
         if (result != StaticAddress::VALID && result != StaticAddress::DHCP)
         {
@@ -299,9 +359,9 @@ namespace
                           AddressValidation::describeStaticAddress(result));
             return;
         }
-        config.setCredential(NetworkKey::EthIp, ip);
-        config.setCredential(NetworkKey::EthMask, mask);
-        config.setCredential(NetworkKey::EthGateway, gateway);
+        config.setCredential(NetworkKey::EthIp, address.ip);
+        config.setCredential(NetworkKey::EthMask, address.mask);
+        config.setCredential(NetworkKey::EthGateway, address.gateway);
         Serial.printf("  %s actualizado (%s).\n", label,
                       AddressValidation::describeStaticAddress(result));
     }
@@ -340,15 +400,15 @@ namespace
             return true;
         case 'f':
         case 'F':
-            editEthernetField(config, NetworkKey::EthIp, "IP fija del W5500", false);
+            editEthernetField(config, EthernetField::IP);
             return true;
         case 'g':
         case 'G':
-            editEthernetField(config, NetworkKey::EthMask, "Mascara del W5500", true);
+            editEthernetField(config, EthernetField::MASK);
             return true;
         case 'h':
         case 'H':
-            editEthernetField(config, NetworkKey::EthGateway, "Gateway del W5500", false);
+            editEthernetField(config, EthernetField::GATEWAY);
             return true;
         default:
             return false;

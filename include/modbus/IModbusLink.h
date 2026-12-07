@@ -49,7 +49,7 @@ inline const char *modbusStatusName(ModbusStatus status)
     case ModbusStatus::EXCEPTION:
         return "excepcion";
     case ModbusStatus::NOT_CONNECTED:
-    default:
         return "sin conexion";
     }
+    return "desconocido"; // no default above, so -Wswitch flags a new status
 }

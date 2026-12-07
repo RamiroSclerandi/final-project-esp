@@ -27,7 +27,15 @@ public:
     static constexpr uint32_t CONNECT_TIMEOUT_MS = 2000;
     static constexpr uint32_t RESPONSE_TIMEOUT_MS = 1500;
 
-    explicit ModbusTcpLink(Client &client);
+    /** @return true when the interface the meter sits behind can carry a connection. */
+    using ReadinessCheck = bool (*)();
+
+    /**
+     * @param isNetworkReady  Checked before every dial; while it returns false the
+     *                        link never connects, so no attempt blocks a read or
+     *                        leaks out over another interface. nullptr = always ready.
+     */
+    explicit ModbusTcpLink(Client &client, ReadinessCheck isNetworkReady = nullptr);
 
     /** @brief Sets the meter address. Call before begin(). */
     void setServer(const IPAddress &address, uint16_t port);
@@ -45,6 +53,7 @@ private:
     ModbusStatus receiveFrame(size_t *frameSize);
 
     Client &_client;
+    ReadinessCheck _isNetworkReady;
     IPAddress _server;
     uint16_t _port;
     uint16_t _transactionId;
