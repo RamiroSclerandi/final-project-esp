@@ -33,6 +33,7 @@
 #include "storage/IHistoryLog.h"
 #include "transport/WiFiMqttTransport.h"
 #include "transport/LoRaWANTransport.h"
+#include "transport/MqttLimits.h"
 #include "MQTTManager.h"
 
 // Fallbacks so a config.h written before the Modbus meter existed still compiles.
@@ -45,8 +46,13 @@
 
 struct SensorReading
 {
-    char payload[1024]; // Sized for the full Modbus meter: 22 channels
+    // The largest message the transport accepts, plus its terminator.
+    char payload[MqttLimits::MAX_PAYLOAD_BYTES + 1];
 };
+
+// ~2.5 KB per slot since the EMpro channels were added: 5 slots (was 10 x 1 KB)
+// still cover a short MQTT reconnect, and the local buffer takes over beyond it.
+static constexpr UBaseType_t DATA_QUEUE_DEPTH = 5;
 
 // One encoded line bound for the SD history, with what is needed to name its
 // file the way the line itself is timestamped.
@@ -59,7 +65,7 @@ struct HistoryRecord
     char line[sizeof(SensorReading::payload)];
 };
 
-// ~1 KB per slot. SD writes average ~5 ms (peaks ~37 ms) against one record
+// ~2.5 KB per slot. SD writes average ~5 ms (peaks ~37 ms) against one record
 // per transmit interval, so a few slots already absorb any stall; more is RAM
 // wasted on a backup path.
 static constexpr UBaseType_t HISTORY_QUEUE_DEPTH = 4;
@@ -269,7 +275,8 @@ static void sensorTask(void *pvParameters)
 
             const PayloadMeta meta = buildMeta();
 
-            SensorReading reading;
+            // Static: 2.5 KB would crowd the 8 KB task stack. Single caller (this task).
+            static SensorReading reading;
             const size_t written = codec.encode(accumulator, meta,
                                                 (uint8_t *)reading.payload,
                                                 sizeof(reading.payload));
@@ -348,7 +355,7 @@ static void sensorTask(void *pvParameters)
 // ---------------------------------------------------------------------------
 static void replayOneBufferedRecord()
 {
-    static uint8_t record[1024];
+    static uint8_t record[sizeof(SensorReading::payload)];
 
     const size_t length = localBuffer.peekOldest(record, sizeof(record));
     if (length == 0)
@@ -379,7 +386,8 @@ static void networkTask(void *pvParameters)
         transport->poll();
         DeviceInfo::serviceTimeSync(transport->isReady());
 
-        SensorReading reading;
+        // Static: 2.5 KB would crowd the 8 KB stack the TLS client also needs.
+        static SensorReading reading;
         if (xQueueReceive(dataQueue, &reading, pdMS_TO_TICKS(100)) == pdTRUE)
         {
             const size_t length = strlen(reading.payload);
@@ -584,7 +592,7 @@ void setup()
 
     // 8. Create inter-task queue
     IHistoryLog *historyLog = Board::historyLog();
-    dataQueue = xQueueCreate(10, sizeof(SensorReading));
+    dataQueue = xQueueCreate(DATA_QUEUE_DEPTH, sizeof(SensorReading));
     if (historyLog != nullptr)
     {
         historyQueue = xQueueCreate(HISTORY_QUEUE_DEPTH, sizeof(HistoryRecord));

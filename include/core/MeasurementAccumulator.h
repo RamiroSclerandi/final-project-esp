@@ -37,8 +37,8 @@ class MeasurementAccumulator
 {
 public:
     /**
-     * Upper bound on distinct channels. The largest configuration today is a
-     * Modbus meter (22) plus two environmental sensors (4).
+     * Upper bound on distinct channels. The largest configuration today is the
+     * EMpro meter (12) plus the BMP280 (2) and the DHT22 (2).
      */
     static constexpr uint8_t MAX_CHANNELS = 32;
 

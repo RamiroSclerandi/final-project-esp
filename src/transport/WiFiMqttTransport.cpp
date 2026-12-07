@@ -1,11 +1,8 @@
 #include "transport/WiFiMqttTransport.h"
+#include "transport/MqttLimits.h"
 
 #include <Arduino.h>
 #include <WiFi.h>
-
-// PubSubClient is configured with a 1024 byte buffer, shared between the topic,
-// the fixed header and the payload. Leaving headroom avoids a silent truncation.
-static constexpr size_t MAX_PAYLOAD_BYTES = 900;
 
 WiFiMqttTransport::WiFiMqttTransport(MQTTManager &mqtt)
     : _mqtt(mqtt), _ssid{}, _password{} {}
@@ -40,7 +37,7 @@ void WiFiMqttTransport::poll()
 
 bool WiFiMqttTransport::send(const uint8_t *payload, size_t length)
 {
-    if (length == 0 || length > MAX_PAYLOAD_BYTES)
+    if (length == 0 || length > MqttLimits::MAX_PAYLOAD_BYTES)
     {
         return false;
     }
@@ -52,7 +49,7 @@ bool WiFiMqttTransport::send(const uint8_t *payload, size_t length)
 
 size_t WiFiMqttTransport::maxPayloadSize() const
 {
-    return MAX_PAYLOAD_BYTES;
+    return MqttLimits::MAX_PAYLOAD_BYTES;
 }
 
 int WiFiMqttTransport::linkQuality() const
