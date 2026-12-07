@@ -21,6 +21,7 @@
 #include "core/SamplingDelay.h"
 #include "core/SensorWiring.h"
 #include "core/TransmitSchedule.h"
+#include "core/Watchdog.h"
 #include "core/WatchdogConfig.h"
 #include "codec/JsonCodec.h"
 #include "sensors/SensorRegistry.h"
@@ -594,7 +595,10 @@ void setup()
     }
 
     // 9. Watchdog, armed before the tasks it supervises exist
-    esp_task_wdt_init(WatchdogConfig::TIMEOUT_S, true); // true = panic and reboot on timeout
+    if (!Watchdog::begin(WatchdogConfig::TIMEOUT_S))
+    {
+        Serial.println("[ERROR] No se pudo configurar el watchdog.");
+    }
 
     // 10. Spawn FreeRTOS tasks
     xTaskCreatePinnedToCore(sensorTask, "SensorTask", 8192, nullptr, 1, nullptr, 0);
