@@ -425,17 +425,18 @@ static void networkTask(void *pvParameters)
 static void registerDht22()
 {
     const bool isEnabled = deviceConfig.isSensorEnabled(SensorKey::DHT22);
+    if (!isEnabled)
+    {
+        return;
+    }
     if (SensorWiring::isConfiguredButUnwired(DHT_DATA_PIN, isEnabled))
     {
         Serial.println("[WARNING] DHT22 configurado pero esta placa no le asigna pin "
                        "— sin datos de DHT22.");
         return;
     }
-    if (!isEnabled)
-    {
-        return;
-    }
 
+    // Both early returns above guarantee DHT_DATA_PIN >= 0 here, so the narrowing is safe.
     static DHT22Sensor dhtSensor(static_cast<uint8_t>(DHT_DATA_PIN));
     registry.add(&dhtSensor);
 }
