@@ -89,6 +89,11 @@ bool ModbusTcpLink::ensureConnected()
     {
         return true;
     }
+    // No meter address configured: begin() already said so, never dial 0.0.0.0.
+    if ((uint32_t)_server == 0)
+    {
+        return false;
+    }
     if (!_backoff.shouldRetry())
     {
         return false;

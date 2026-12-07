@@ -1,5 +1,6 @@
 #pragma once
 
+class DeviceConfig;
 class IHistoryLog;
 class IModbusLink;
 
@@ -19,4 +20,19 @@ namespace Board
 
     /** @brief The link the energy meter is read through, or nullptr when the board has none. */
     IModbusLink *modbusLink();
+
+    /**
+     * @brief Starts the board's own network interface (the W5500 on the XIAO)
+     *        and points the meter link at the stored address. Non-blocking:
+     *        DHCP completes in the background. A board without one returns true.
+     * @return false when the interface hardware did not start.
+     */
+    bool beginNetwork(const DeviceConfig &config);
+
+    /**
+     * @brief Logs, once, which interface is the default route and the board's
+     *        interface address, as soon as both it and WiFi are up. Cheap to
+     *        call on every network loop; a no-op on a board without one.
+     */
+    void logNetworkState();
 }

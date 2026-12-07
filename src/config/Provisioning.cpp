@@ -1,5 +1,6 @@
 #include "config/Provisioning.h"
 
+#include "config/AddressValidation.h"
 #include "core/ConfigLimits.h"
 #include "core/Deadline.h"
 #include "core/DeviceInfo.h"
@@ -9,6 +10,7 @@
 #include "core/TransportFallback.h"
 
 #include <Arduino.h>
+#include <string.h>
 
 namespace
 {
@@ -202,6 +204,108 @@ namespace
         }
     }
 
+#if DL_ENABLE_MODBUS
+    /** Renders a stored address, or what an empty one means. */
+    void printAddress(const DeviceConfig &config, const char *key, const char *label,
+                      const char *emptyText)
+    {
+        char buffer[CREDENTIAL_MAX_LENGTH];
+        config.credential(key, buffer, sizeof(buffer), nullptr);
+        Serial.printf(" %s %s\n", label, buffer[0] != '\0' ? buffer : emptyText);
+    }
+
+    void printNetworkSettings(const DeviceConfig &config)
+    {
+        printAddress(config, NetworkKey::MeterIp, " d) Medidor IP .............",
+                     "<sin configurar>");
+        Serial.printf("  e) Medidor puerto ......... %u\n", (unsigned)config.meterPort());
+        printAddress(config, NetworkKey::EthIp, " f) W5500 IP fija ..........", "DHCP");
+        printAddress(config, NetworkKey::EthMask, " g) W5500 mascara ..........", "-");
+        printAddress(config, NetworkKey::EthGateway, " h) W5500 gateway ..........", "ninguno");
+    }
+
+    /**
+     * Edits a stored IPv4 address. Only a valid dotted quad (and, for a mask,
+     * a contiguous one) is saved; "-" clears an optional value.
+     */
+    void editAddress(DeviceConfig &config, const char *key, const char *label, bool isMask,
+                     bool isOptional)
+    {
+        char buffer[CREDENTIAL_MAX_LENGTH];
+        Serial.printf("\n\n  %s (Enter = sin cambios%s): ", label,
+                      isOptional ? ", - = borrar" : "");
+        if (!readLine(buffer, sizeof(buffer), false))
+        {
+            Serial.println("  Sin cambios.");
+            return;
+        }
+        if (isOptional && strcmp(buffer, "-") == 0)
+        {
+            config.setCredential(key, "");
+            Serial.printf("  %s borrado.\n", label);
+            return;
+        }
+        uint8_t octets[4];
+        if (!AddressValidation::parseIpv4(buffer, octets) ||
+            (isMask && !AddressValidation::isValidSubnetMask(octets)))
+        {
+            Serial.printf("  \"%s\" no es valido, sin cambios.\n", buffer);
+            return;
+        }
+        config.setCredential(key, buffer);
+        Serial.printf("  %s actualizado.\n", label);
+    }
+
+    void editMeterPort(DeviceConfig &config)
+    {
+        char buffer[8];
+        Serial.print("\n\n  Puerto del medidor, 1-65535 (Enter = sin cambios): ");
+        uint16_t port = 0;
+        if (!readLine(buffer, sizeof(buffer), false))
+        {
+            Serial.println("  Sin cambios.");
+            return;
+        }
+        if (!AddressValidation::parsePort(buffer, &port))
+        {
+            Serial.printf("  \"%s\" no es valido, sin cambios.\n", buffer);
+            return;
+        }
+        config.setMeterPort(port);
+        Serial.printf("  Puerto del medidor -> %u\n", (unsigned)port);
+    }
+
+    /** @return true when `choice` was one of the network entries. */
+    bool handleNetworkChoice(DeviceConfig &config, char choice)
+    {
+        switch (choice)
+        {
+        case 'd':
+        case 'D':
+            editAddress(config, NetworkKey::MeterIp, "IP del medidor", false, false);
+            return true;
+        case 'e':
+        case 'E':
+            editMeterPort(config);
+            return true;
+        case 'f':
+        case 'F':
+            editAddress(config, NetworkKey::EthIp, "IP fija del W5500", false, true);
+            return true;
+        case 'g':
+        case 'G':
+            editAddress(config, NetworkKey::EthMask, "Mascara del W5500", true, true);
+            return true;
+        case 'h':
+        case 'H':
+            editAddress(config, NetworkKey::EthGateway, "Gateway del W5500", false, true);
+            return true;
+        default:
+            return false;
+        }
+    }
+#endif
+
     void printMenu(const DeviceConfig &config)
     {
         Serial.println("\n========================================");
@@ -243,6 +347,9 @@ namespace
                         " b) MQTT usuario ...........", false);
         printCredential(config, CredentialKey::MqttPassword,
                         " c) MQTT password ..........", true);
+#if DL_ENABLE_MODBUS
+        printNetworkSettings(config);
+#endif
 
         Serial.println("\n 9) Reset de fabrica");
         Serial.println(" 0) Guardar y arrancar");
@@ -376,6 +483,12 @@ namespace
             return true;
 
         default:
+#if DL_ENABLE_MODBUS
+            if (handleNetworkChoice(config, choice))
+            {
+                return false;
+            }
+#endif
             Serial.println("\n  Opcion invalida.");
             return false;
         }

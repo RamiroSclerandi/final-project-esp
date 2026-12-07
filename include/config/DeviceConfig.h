@@ -49,6 +49,22 @@ namespace CredentialKey
 constexpr size_t CREDENTIAL_MAX_LENGTH = 72;
 
 /**
+ * @brief NVS keys for the meter and W5500 addresses, stored as dotted-quad
+ *        strings through credential()/setCredential(). Empty means unset:
+ *        no meter address, or DHCP for the W5500. Short: NVS keys max 15 chars.
+ */
+namespace NetworkKey
+{
+    constexpr const char *MeterIp = "meterIp";
+    constexpr const char *EthIp = "ethIp";
+    constexpr const char *EthMask = "ethMask";
+    constexpr const char *EthGateway = "ethGw";
+}
+
+/** Standard Modbus TCP port, used until another is configured. */
+constexpr uint16_t DEFAULT_METER_PORT = 502;
+
+/**
  * @brief Runtime configuration, persisted in NVS under the "datalogger"
  *        namespace so it survives reboots, deep sleep and firmware updates.
  *
@@ -114,6 +130,10 @@ public:
 
     /** @return true if a value is stored for this key. */
     bool hasCredential(const char *key) const;
+
+    /** @brief TCP port of the Modbus meter; DEFAULT_METER_PORT until set. */
+    uint16_t meterPort() const;
+    void setMeterPort(uint16_t port);
 
     /**
      * @brief Increment and return the boot counter.

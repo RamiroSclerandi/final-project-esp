@@ -20,3 +20,11 @@ IModbusLink *Board::modbusLink()
 {
     return nullptr;
 }
+
+// WiFi is the only interface on this board.
+bool Board::beginNetwork(const DeviceConfig &)
+{
+    return true;
+}
+
+void Board::logNetworkState() {}

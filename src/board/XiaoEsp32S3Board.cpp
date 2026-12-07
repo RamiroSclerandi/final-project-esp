@@ -1,6 +1,100 @@
 #include "board/Board.h"
 
 #include "BoardPins.h"
+#include "config/AddressValidation.h"
+#include "config/DeviceConfig.h"
+#include "modbus/ModbusTcpLink.h"
+
+// Core 3 only: ETH and the Network manager stay in this file so shared code
+// keeps building on the esp32dev's core 2.
+#include <ETH.h>
+#include <Network.h>
+#include <NetworkClient.h>
+#include <WiFi.h>
+
+#include <atomic>
+
+namespace
+{
+    // The meter's TCP socket. Client::connect() has no timeout argument, so the
+    // link's connect budget is set here, where the concrete client is known.
+    NetworkClient meterClient;
+    ModbusTcpLink meterLink(meterClient);
+
+    std::atomic<bool> hasEthernetAddress(false);
+    bool hasLoggedNetworkState = false;
+
+    // Runs on the network event task: log and flag only, never block.
+    void onNetworkEvent(arduino_event_id_t event, arduino_event_info_t)
+    {
+        switch (event)
+        {
+        case ARDUINO_EVENT_ETH_START:
+            Serial.println("[ETH] W5500 iniciado.");
+            break;
+        case ARDUINO_EVENT_ETH_CONNECTED:
+            Serial.println("[ETH] Cable conectado (link up).");
+            break;
+        case ARDUINO_EVENT_ETH_GOT_IP:
+            Serial.printf("[ETH] IP %s\n", ETH.localIP().toString().c_str());
+            hasEthernetAddress.store(true);
+            break;
+        case ARDUINO_EVENT_ETH_LOST_IP:
+        case ARDUINO_EVENT_ETH_DISCONNECTED:
+            Serial.println("[ETH] Cable desconectado (link down).");
+            hasEthernetAddress.store(false);
+            break;
+        case ARDUINO_EVENT_ETH_STOP:
+            Serial.println("[ETH] W5500 detenido.");
+            hasEthernetAddress.store(false);
+            break;
+        default:
+            break;
+        }
+    }
+
+    /** @return true when `key` holds a valid dotted quad; `out` is set only then. */
+    bool readAddress(const DeviceConfig &config, const char *key, IPAddress &out)
+    {
+        char text[CREDENTIAL_MAX_LENGTH];
+        config.credential(key, text, sizeof(text), nullptr);
+        uint8_t octets[4];
+        if (!AddressValidation::parseIpv4(text, octets))
+        {
+            return false;
+        }
+        out = IPAddress(octets[0], octets[1], octets[2], octets[3]);
+        return true;
+    }
+
+    /** Static IP when one is stored (the bench test puts the W5500 on its own subnet). */
+    void applyEthernetAddress(const DeviceConfig &config)
+    {
+        IPAddress address;
+        IPAddress mask;
+        if (!readAddress(config, NetworkKey::EthIp, address) ||
+            !readAddress(config, NetworkKey::EthMask, mask))
+        {
+            Serial.println("[ETH] Modo DHCP: esperando IP...");
+            return;
+        }
+        IPAddress gateway; // 0.0.0.0 when unset: a direct cable needs none
+        readAddress(config, NetworkKey::EthGateway, gateway);
+        ETH.config(address, gateway, mask);
+        Serial.printf("[ETH] IP fija %s / %s, gateway %s\n", address.toString().c_str(),
+                      mask.toString().c_str(), gateway.toString().c_str());
+    }
+
+    void configureMeterLink(const DeviceConfig &config)
+    {
+        IPAddress meter;
+        if (!readAddress(config, NetworkKey::MeterIp, meter))
+        {
+            return; // the link's begin() reports the missing address
+        }
+        meterLink.setServer(meter, config.meterPort());
+    }
+}
 
 const char *Board::name()
 {
@@ -13,7 +107,42 @@ IHistoryLog *Board::historyLog()
     return nullptr;
 }
 
+bool Board::beginNetwork(const DeviceConfig &config)
+{
+    meterClient.setConnectionTimeout(ModbusTcpLink::CONNECT_TIMEOUT_MS);
+    configureMeterLink(config);
+
+    Network.onEvent(onNetworkEvent);
+    // W5500 on SPI3 without INT (polling), so GPIO 44 stays free. This is the
+    // spi_host_device_t overload proven in experiments/w5500_test; the
+    // SPIClass& one drives the bus through a different driver path.
+    if (!ETH.begin(ETH_PHY_W5500, 1, ETH_CS_PIN, ETH_INT_PIN, ETH_RST_PIN, SPI3_HOST, ETH_SCK_PIN,
+                   ETH_MISO_PIN, ETH_MOSI_PIN))
+    {
+        Serial.println("[ETH] ERROR: el W5500 no inicio. Revisar cableado y alimentacion.");
+        return false;
+    }
+    applyEthernetAddress(config);
+    return true;
+}
+
 IModbusLink *Board::modbusLink()
 {
-    return nullptr;
+    return &meterLink;
+}
+
+void Board::logNetworkState()
+{
+    if (hasLoggedNetworkState || !hasEthernetAddress.load() || !WiFi.isConnected())
+    {
+        return;
+    }
+    hasLoggedNetworkState = true;
+
+    // WiFi outranks ETH as the default route, so MQTT leaves over WiFi while
+    // the meter is reached on its own subnet over the W5500.
+    NetworkInterface *defaultInterface = Network.getDefaultInterface();
+    Serial.printf("[Red] Interfaz por defecto: %s | ETH %s (medidor) | WiFi %s (MQTT)\n",
+                  defaultInterface != nullptr ? defaultInterface->desc() : "ninguna",
+                  ETH.localIP().toString().c_str(), WiFi.localIP().toString().c_str());
 }

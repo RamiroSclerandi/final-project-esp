@@ -374,6 +374,7 @@ static void networkTask(void *pvParameters)
         esp_task_wdt_reset();
 
         transport->poll();
+        Board::logNetworkState();
         DeviceInfo::serviceTimeSync(transport->isReady());
 
         // Static: 2.5 KB would crowd the 8 KB stack the TLS client also needs.
@@ -572,6 +573,13 @@ void setup()
 
     // 4. Initialize shared buses before any sensor uses them
     Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
+
+    // The board's own interface (W5500 on the XIAO). It also points the meter
+    // link at the stored address, so it runs before the meter registers.
+    if (!Board::beginNetwork(deviceConfig))
+    {
+        Serial.println("[Red] La interfaz de la placa no inicio - el medidor no tendra datos.");
+    }
 
     // 5. Register and initialize the configured sensors
     registerConfiguredSensors();
