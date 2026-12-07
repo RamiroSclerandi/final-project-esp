@@ -5,7 +5,10 @@
 
 #include "config.h"
 #include "certificates.h"
+// After config.h on purpose: BoardPins.h rejects pin macros a stale config.h still defines.
+#include "BoardPins.h"
 
+#include "board/Board.h"
 #include "config/DeviceConfig.h"
 #include "config/Provisioning.h"
 #include "core/DeviceInfo.h"
@@ -31,38 +34,12 @@
 #include "transport/LoRaWANTransport.h"
 #include "MQTTManager.h"
 
-// Fallbacks so a config.h written before these sensors existed still compiles.
-#ifndef DHT_DATA_PIN
-#define DHT_DATA_PIN 4
-#endif
-// Not GPIO 5: it toggles during boot (strapping pin) and is the SD card CS.
-#ifndef RS485_DE_PIN
-#define RS485_DE_PIN 25
-#endif
+// Fallbacks so a config.h written before the Modbus meter existed still compiles.
 #ifndef MODBUS_SLAVE_ID
 #define MODBUS_SLAVE_ID 1
 #endif
 #ifndef MODBUS_BAUD_RATE
 #define MODBUS_BAUD_RATE 9600
-#endif
-// SD card on VSPI, the wiring proven in experiments/sd_test.
-#ifndef SD_CS_PIN
-#define SD_CS_PIN 5
-#endif
-#ifndef SD_MOSI_PIN
-#define SD_MOSI_PIN 23
-#endif
-#ifndef SD_MISO_PIN
-#define SD_MISO_PIN 19
-#endif
-#ifndef SD_SCK_PIN
-#define SD_SCK_PIN 18
-#endif
-// A local config.h can override any of these; sharing a pin would silently
-// corrupt both the RS-485 bus and the SD card, so refuse to build instead.
-#if RS485_DE_PIN == SD_CS_PIN || RS485_DE_PIN == SD_SCK_PIN || RS485_DE_PIN == SD_MISO_PIN ||      \
-    RS485_DE_PIN == SD_MOSI_PIN
-#error "RS485_DE_PIN collides with an SD card pin: move RS485_DE_PIN (default 25)."
 #endif
 
 struct SensorReading
@@ -111,7 +88,6 @@ static MeasurementAccumulator accumulator;
 static DeviceConfig deviceConfig;
 static JsonCodec codec;
 static LittleFsBuffer localBuffer;
-static SdHistoryLog historyLog(SD_CS_PIN, SD_SCK_PIN, SD_MISO_PIN, SD_MOSI_PIN);
 
 static MQTTManager mqttManager(ROOT_CA_CERT);
 static WiFiMqttTransport wifiTransport(mqttManager);
@@ -121,7 +97,8 @@ static LoRaWANTransport loraTransport;
 static ITransport *transport = nullptr;
 
 static QueueHandle_t dataQueue;
-static QueueHandle_t historyQueue;
+// Stays nullptr on a board without an SD card: there is no history to feed.
+static QueueHandle_t historyQueue = nullptr;
 static std::atomic<uint32_t> samplingInterval;
 static std::atomic<uint32_t> transmitInterval;
 static uint32_t bootCount = 0;
@@ -165,6 +142,11 @@ static PayloadMeta buildMeta()
 // ---------------------------------------------------------------------------
 static void enqueueHistory(const SensorReading &reading, size_t length)
 {
+    if (historyQueue == nullptr)
+    {
+        return;
+    }
+
     static HistoryRecord record; // single caller (sensorTask); keeps 1 KB off its stack
     // Flag first: if the clock syncs in between, a pre-sync epoch must not be
     // filed as a dated day (it would land in 1970-01-01).
@@ -196,9 +178,11 @@ static void enqueueHistory(const SensorReading &reading, size_t length)
 // Owns the SD card. Kept off core 0 so SD write peaks (~37 ms of SPI polling)
 // never compete with sampling or the WiFi stack there. Not on the watchdog:
 // a hung card must cost the backup, not reboot the node.
+// pvParameters is the board's SdHistoryLog (never nullptr here).
 // ---------------------------------------------------------------------------
 static void historyTask(void *pvParameters)
 {
+    SdHistoryLog &historyLog = *static_cast<SdHistoryLog *>(pvParameters);
     static HistoryRecord record;
     char path[HistoryNaming::PATH_BUFFER_SIZE];
 
@@ -539,6 +523,7 @@ void setup()
 
     Serial.println("\n========================================");
     Serial.println(" Datalogger ESP32 — Booting");
+    Serial.printf(" Placa: %s\n", Board::name());
     Serial.printf(" Device ID: %s\n", DeviceInfo::deviceId());
     Serial.printf(" Reinicio previo: %s\n", resetReason);
     Serial.println("========================================");
@@ -596,9 +581,13 @@ void setup()
         } });
 
     // 8. Create inter-task queue
+    SdHistoryLog *historyLog = Board::historyLog();
     dataQueue = xQueueCreate(10, sizeof(SensorReading));
-    historyQueue = xQueueCreate(HISTORY_QUEUE_DEPTH, sizeof(HistoryRecord));
-    if (dataQueue == nullptr || historyQueue == nullptr)
+    if (historyLog != nullptr)
+    {
+        historyQueue = xQueueCreate(HISTORY_QUEUE_DEPTH, sizeof(HistoryRecord));
+    }
+    if (dataQueue == nullptr || (historyLog != nullptr && historyQueue == nullptr))
     {
         Serial.println("[ERROR] No se pudo crear la cola FreeRTOS. Reiniciando...");
         ESP.restart();
@@ -610,8 +599,15 @@ void setup()
     // 10. Spawn FreeRTOS tasks
     xTaskCreatePinnedToCore(sensorTask, "SensorTask", 8192, nullptr, 1, nullptr, 0);
     xTaskCreatePinnedToCore(networkTask, "NetworkTask", 8192, nullptr, 1, nullptr, 1);
-    // 6 KB: FatFs/VFS calls plus a few small path buffers; records live in static storage.
-    xTaskCreatePinnedToCore(historyTask, "HistoryTask", 6144, nullptr, 1, nullptr, 1);
+    if (historyLog != nullptr)
+    {
+        // 6 KB: FatFs/VFS calls plus a few small path buffers; records live in static storage.
+        xTaskCreatePinnedToCore(historyTask, "HistoryTask", 6144, historyLog, 1, nullptr, 1);
+    }
+    else
+    {
+        Serial.println("[SD] Esta placa no tiene tarjeta SD — historial desactivado.");
+    }
 
     Serial.printf("[Setup] Listo. Muestreo cada %lu ms, envio cada %lu ms.\n",
                   (unsigned long)samplingInterval.load(),
