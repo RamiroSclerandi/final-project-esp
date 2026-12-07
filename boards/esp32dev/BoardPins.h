@@ -2,7 +2,9 @@
 
 // Pin map for the ESP32 DevKit (env:esp32dev). Picked by the -Iboards/esp32dev
 // build flag, so shared code includes "BoardPins.h" without naming the board.
-// A pin set to -1 means this board does not wire that peripheral.
+// A pin set to -1 means the firmware supports that peripheral on this board but
+// it has no pin for it. Peripherals the board cannot carry at all are left
+// undefined, and the code that uses them is not built for this board.
 
 // Pins used to live in include/config.h. A stale copy there would silently
 // win over this file, so refuse to build until it is removed.

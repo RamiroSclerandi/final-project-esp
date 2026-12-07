@@ -2,8 +2,10 @@
 
 // Pin map for the Seeed XIAO ESP32-S3 (env:xiao_esp32s3). Picked by the
 // -Iboards/xiao_esp32s3 build flag, so shared code includes "BoardPins.h"
-// without naming the board. A pin set to -1 means this board does not wire
-// that peripheral.
+// without naming the board. A pin set to -1 means the firmware supports that
+// peripheral on this board but it has no pin for it. Peripherals the board
+// cannot carry at all (RS-485, SD for now) are left undefined, and the code
+// that uses them is not built for this board.
 //
 // Reserved, not assigned here:
 //   GPIO 1, 2, 3, 4, 43 (D0-D3, D6): W5500 Ethernet (SCK, MISO, MOSI, CS, RST),
