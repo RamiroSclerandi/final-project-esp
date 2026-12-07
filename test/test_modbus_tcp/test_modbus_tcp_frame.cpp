@@ -77,6 +77,40 @@ void test_remaining_bytes_after_header_excludes_the_unit_id(void)
     TEST_ASSERT_EQUAL_size_t(0, ModbusTcp::remainingBytesAfterHeader(empty));
 }
 
+void test_remaining_bytes_after_header_accepts_the_largest_read_response(void)
+{
+    // 125 registers: unit id + fc + byte count + 250 data bytes = length 253.
+    const uint8_t header[] = {0x00, 0x01, 0x00, 0x00, 0x00, 253, 0xFF};
+    TEST_ASSERT_EQUAL_size_t(ModbusTcp::MAX_READ_RESPONSE_SIZE - ModbusTcp::MBAP_HEADER_SIZE,
+                             ModbusTcp::remainingBytesAfterHeader(header));
+}
+
+void test_remaining_bytes_after_header_rejects_a_length_past_the_largest_response(void)
+{
+    // The length field is peer-controlled: one byte over the protocol maximum
+    // must not become a read the caller's buffer cannot hold.
+    const uint8_t header[] = {0x00, 0x01, 0x00, 0x00, 0x00, 254, 0xFF};
+    TEST_ASSERT_EQUAL_size_t(0, ModbusTcp::remainingBytesAfterHeader(header));
+}
+
+void test_remaining_bytes_after_header_rejects_the_widest_length_field(void)
+{
+    const uint8_t header[] = {0x00, 0x01, 0x00, 0x00, 0xFF, 0xFF, 0xFF};
+    TEST_ASSERT_EQUAL_size_t(0, ModbusTcp::remainingBytesAfterHeader(header));
+}
+
+void test_parse_rejects_a_null_registers_buffer(void)
+{
+    const uint16_t words[] = {1, 2};
+    uint8_t frame[32];
+    const size_t size = buildResponse(frame, TRANSACTION_ID, words, 2);
+
+    const ModbusTcp::ReadResult result =
+        ModbusTcp::parseReadResponse(frame, size, TRANSACTION_ID, FC_READ_HOLDING, nullptr, 2);
+
+    TEST_ASSERT_EQUAL(ModbusTcp::ParseStatus::INVALID_ARGUMENT, result.status);
+}
+
 void test_parse_valid_response_fills_the_registers(void)
 {
     const uint16_t words[] = {0xE979, 0x42F6};
@@ -261,6 +295,10 @@ int main(void)
     RUN_TEST(test_build_read_request_rejects_a_small_buffer);
     RUN_TEST(test_build_read_request_rejects_counts_outside_the_protocol_limit);
     RUN_TEST(test_remaining_bytes_after_header_excludes_the_unit_id);
+    RUN_TEST(test_remaining_bytes_after_header_accepts_the_largest_read_response);
+    RUN_TEST(test_remaining_bytes_after_header_rejects_a_length_past_the_largest_response);
+    RUN_TEST(test_remaining_bytes_after_header_rejects_the_widest_length_field);
+    RUN_TEST(test_parse_rejects_a_null_registers_buffer);
     RUN_TEST(test_parse_valid_response_fills_the_registers);
     RUN_TEST(test_parse_rejects_a_different_transaction_id);
     RUN_TEST(test_parse_rejects_a_nonzero_protocol_id);

@@ -31,6 +31,7 @@ namespace ModbusTcp
         WRONG_LENGTH,
         TOO_MANY_REGISTERS,
         EXCEPTION,
+        INVALID_ARGUMENT, ///< Caller error: no frame buffer to copy registers into.
     };
 
     struct ReadResult
@@ -51,6 +52,9 @@ namespace ModbusTcp
     /**
      * @brief Bytes still to read after a received MBAP header (its length
      *        field counts the unit id, which the header already holds).
+     * @return 0 when the frame cannot be a read response: no PDU at all, or a
+     *         (peer-controlled) length past MAX_READ_RESPONSE_SIZE. Callers
+     *         treat 0 as a bad frame, so a hostile length never sizes a read.
      */
     size_t remainingBytesAfterHeader(const uint8_t *header);
 

@@ -66,7 +66,11 @@ size_t ModbusTcp::buildReadRequest(uint16_t transactionId, uint8_t unitId, uint8
 size_t ModbusTcp::remainingBytesAfterHeader(const uint8_t *header)
 {
     const uint16_t length = readBigEndian16(&header[4]);
-    return length > 0 ? (size_t)(length - 1) : 0;
+    if (length == 0 || length - 1 > MAX_READ_RESPONSE_SIZE - MBAP_HEADER_SIZE)
+    {
+        return 0;
+    }
+    return (size_t)(length - 1);
 }
 
 ModbusTcp::ReadResult ModbusTcp::parseReadResponse(const uint8_t *frame, size_t frameSize,
@@ -101,7 +105,11 @@ ModbusTcp::ReadResult ModbusTcp::parseReadResponse(const uint8_t *frame, size_t 
         return failure(ParseStatus::WRONG_LENGTH);
     }
     const size_t count = byteCount / 2;
-    if (registers == nullptr || count > maxRegisters)
+    if (registers == nullptr)
+    {
+        return failure(ParseStatus::INVALID_ARGUMENT);
+    }
+    if (count > maxRegisters)
     {
         return failure(ParseStatus::TOO_MANY_REGISTERS);
     }
