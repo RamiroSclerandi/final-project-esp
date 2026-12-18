@@ -14,3 +14,17 @@ IHistoryLog *Board::historyLog()
 {
     return &sdHistoryLog;
 }
+
+// The RS-485 RTU link was removed with the Circutor template; no meter link here.
+IModbusLink *Board::modbusLink()
+{
+    return nullptr;
+}
+
+// WiFi is the only interface on this board.
+bool Board::beginNetwork(const DeviceConfig &)
+{
+    return true;
+}
+
+void Board::logNetworkState() {}

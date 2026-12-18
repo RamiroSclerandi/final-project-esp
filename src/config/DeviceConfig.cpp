@@ -1,6 +1,7 @@
 #include "config/DeviceConfig.h"
 
 #include "core/ConfigLimits.h"
+#include "modbus/ModbusTcpFrame.h"
 
 #include <Arduino.h>
 
@@ -14,6 +15,7 @@ namespace
     constexpr char KEY_SAMPLING[] = "samplingMs";
     constexpr char KEY_TRANSMIT[] = "transmitMs";
     constexpr char KEY_BOOT_COUNT[] = "bootCount";
+    constexpr char KEY_METER_PORT[] = "meterPort";
     constexpr char KEY_SENSOR_PREFIX[] = "s_";
 
     constexpr uint32_t DEFAULT_SAMPLING_MS = 5000;
@@ -155,6 +157,18 @@ void DeviceConfig::setCredential(const char *key, const char *value)
 bool DeviceConfig::hasCredential(const char *key) const
 {
     return _prefs.getString(key, "").length() > 0;
+}
+
+uint16_t DeviceConfig::meterPort() const
+{
+    // 0 is never a valid port; treat a stored 0 like no value at all.
+    const uint16_t stored = _prefs.getUShort(KEY_METER_PORT, ModbusTcp::DEFAULT_PORT);
+    return stored != 0 ? stored : ModbusTcp::DEFAULT_PORT;
+}
+
+void DeviceConfig::setMeterPort(uint16_t port)
+{
+    _prefs.putUShort(KEY_METER_PORT, port);
 }
 
 uint32_t DeviceConfig::nextBootCount()

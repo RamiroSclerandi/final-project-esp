@@ -28,25 +28,24 @@
 #include "sensors/BMP280Sensor.h"
 #include "sensors/DHT22Sensor.h"
 #include "sensors/ModbusEnergyMeter.h"
+#include "sensors/meters/EmproMap.h"
 #include "storage/HistoryNaming.h"
 #include "storage/LittleFsBuffer.h"
 #include "storage/IHistoryLog.h"
 #include "transport/WiFiMqttTransport.h"
 #include "transport/LoRaWANTransport.h"
+#include "transport/MqttLimits.h"
 #include "MQTTManager.h"
-
-// Fallbacks so a config.h written before the Modbus meter existed still compiles.
-#ifndef MODBUS_SLAVE_ID
-#define MODBUS_SLAVE_ID 1
-#endif
-#ifndef MODBUS_BAUD_RATE
-#define MODBUS_BAUD_RATE 9600
-#endif
 
 struct SensorReading
 {
-    char payload[1024]; // Sized for the full Modbus meter: 22 channels
+    // The largest message the transport accepts, plus its terminator.
+    char payload[MqttLimits::MAX_PAYLOAD_BYTES + 1];
 };
+
+// ~2.5 KB per slot since the EMpro channels were added: 5 slots (was 10 x 1 KB)
+// still cover a short MQTT reconnect, and the local buffer takes over beyond it.
+static constexpr UBaseType_t DATA_QUEUE_DEPTH = 5;
 
 // One encoded line bound for the SD history, with what is needed to name its
 // file the way the line itself is timestamped.
@@ -59,7 +58,7 @@ struct HistoryRecord
     char line[sizeof(SensorReading::payload)];
 };
 
-// ~1 KB per slot. SD writes average ~5 ms (peaks ~37 ms) against one record
+// ~2.5 KB per slot. SD writes average ~5 ms (peaks ~37 ms) against one record
 // per transmit interval, so a few slots already absorb any stall; more is RAM
 // wasted on a backup path.
 static constexpr UBaseType_t HISTORY_QUEUE_DEPTH = 4;
@@ -74,11 +73,8 @@ static constexpr uint32_t HISTORY_DROP_LOG_INTERVAL_MS = 60UL * 1000UL;
 // on a fully populated one without reporting channels for absent hardware.
 // ---------------------------------------------------------------------------
 static BMP280Sensor bmpSensor(Wire, 0x76);
-// The DHT22 is built in registerDht22(), only when the board wires a data pin.
-#if DL_ENABLE_MODBUS
-static ModbusEnergyMeter energyMeter(Serial2, RS485_DE_PIN,
-                                     MODBUS_SLAVE_ID, MODBUS_BAUD_RATE);
-#endif
+// The DHT22 and the energy meter are built lazily in their register*() functions,
+// only when the board can carry them.
 
 static SensorRegistry registry;
 static MeasurementAccumulator accumulator;
@@ -148,7 +144,7 @@ static void enqueueHistory(const SensorReading &reading, size_t length)
         return;
     }
 
-    static HistoryRecord record; // single caller (sensorTask); keeps 1 KB off its stack
+    static HistoryRecord record; // single caller (sensorTask); keeps ~2.5 KB off its stack
     // Flag first: if the clock syncs in between, a pre-sync epoch must not be
     // filed as a dated day (it would land in 1970-01-01).
     record.isClockSynced = DeviceInfo::isClockSynced();
@@ -269,7 +265,8 @@ static void sensorTask(void *pvParameters)
 
             const PayloadMeta meta = buildMeta();
 
-            SensorReading reading;
+            // Static: 2.5 KB would crowd the 8 KB task stack. Single caller (this task).
+            static SensorReading reading;
             const size_t written = codec.encode(accumulator, meta,
                                                 (uint8_t *)reading.payload,
                                                 sizeof(reading.payload));
@@ -348,7 +345,7 @@ static void sensorTask(void *pvParameters)
 // ---------------------------------------------------------------------------
 static void replayOneBufferedRecord()
 {
-    static uint8_t record[1024];
+    static uint8_t record[sizeof(SensorReading::payload)];
 
     const size_t length = localBuffer.peekOldest(record, sizeof(record));
     if (length == 0)
@@ -377,9 +374,11 @@ static void networkTask(void *pvParameters)
         esp_task_wdt_reset();
 
         transport->poll();
+        Board::logNetworkState();
         DeviceInfo::serviceTimeSync(transport->isReady());
 
-        SensorReading reading;
+        // Static: 2.5 KB would crowd the 8 KB stack the TLS client also needs.
+        static SensorReading reading;
         if (xQueueReceive(dataQueue, &reading, pdMS_TO_TICKS(100)) == pdTRUE)
         {
             const size_t length = strlen(reading.payload);
@@ -442,6 +441,37 @@ static void registerDht22()
 }
 
 // ---------------------------------------------------------------------------
+// Registers the energy meter when it is marked installed, read through the
+// board's Modbus link. The NVS flag is never touched here, only visibility:
+// a meter marked installed that cannot run says why on serial instead of
+// silently reporting no channels.
+// ---------------------------------------------------------------------------
+static void registerModbusMeter()
+{
+    const bool isEnabled = deviceConfig.isSensorEnabled(SensorKey::MODBUS_METER);
+    if (ModbusAvailability::isConfiguredButExcluded(DL_ENABLE_MODBUS != 0, isEnabled))
+    {
+        Serial.println("[WARNING] Medidor Modbus configurado pero excluido de este build "
+                       "(DL_ENABLE_MODBUS=0) — sin datos de Modbus.");
+        return;
+    }
+    if (!isEnabled)
+    {
+        return;
+    }
+
+    IModbusLink *link = Board::modbusLink();
+    if (link == nullptr)
+    {
+        Serial.println("[WARNING] Medidor Modbus configurado pero esta placa no tiene enlace "
+                       "Modbus — sin datos de Modbus.");
+        return;
+    }
+    static ModbusEnergyMeter energyMeter(*link, Meters::EMPRO);
+    registry.add(&energyMeter);
+}
+
+// ---------------------------------------------------------------------------
 // Registers the sensors marked as installed during provisioning.
 // ---------------------------------------------------------------------------
 static void registerConfiguredSensors()
@@ -453,22 +483,7 @@ static void registerConfiguredSensors()
 
     registerDht22();
 
-#if DL_ENABLE_MODBUS
-    if (deviceConfig.isSensorEnabled(SensorKey::MODBUS_METER))
-    {
-        registry.add(&energyMeter);
-    }
-#else
-    // The NVS flag is left untouched here — only visibility changes. Without
-    // this, a device provisioned with the meter enabled silently reports no
-    // Modbus channels, with nothing on serial to explain why.
-    if (ModbusAvailability::isConfiguredButExcluded(
-            false, deviceConfig.isSensorEnabled(SensorKey::MODBUS_METER)))
-    {
-        Serial.println("[WARNING] Medidor Modbus configurado pero excluido de este build "
-                       "(DL_ENABLE_MODBUS=0) — sin datos de Modbus.");
-    }
-#endif
+    registerModbusMeter();
 
     if (registry.sensorCount() == 0)
     {
@@ -559,6 +574,13 @@ void setup()
     // 4. Initialize shared buses before any sensor uses them
     Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
 
+    // The board's own interface (W5500 on the XIAO). It also points the meter
+    // link at the stored address, so it runs before the meter registers.
+    if (!Board::beginNetwork(deviceConfig))
+    {
+        Serial.println("[Red] La interfaz de la placa no inicio - el medidor no tendra datos.");
+    }
+
     // 5. Register and initialize the configured sensors
     registerConfiguredSensors();
     registry.beginAll();
@@ -584,7 +606,7 @@ void setup()
 
     // 8. Create inter-task queue
     IHistoryLog *historyLog = Board::historyLog();
-    dataQueue = xQueueCreate(10, sizeof(SensorReading));
+    dataQueue = xQueueCreate(DATA_QUEUE_DEPTH, sizeof(SensorReading));
     if (historyLog != nullptr)
     {
         historyQueue = xQueueCreate(HISTORY_QUEUE_DEPTH, sizeof(HistoryRecord));

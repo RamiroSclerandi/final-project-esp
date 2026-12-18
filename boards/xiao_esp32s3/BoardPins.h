@@ -4,14 +4,13 @@
 // -Iboards/xiao_esp32s3 build flag, so shared code includes "BoardPins.h"
 // without naming the board. A pin set to -1 means the firmware supports that
 // peripheral on this board but it has no pin for it. Peripherals the board
-// cannot carry at all (RS-485, SD for now) are left undefined, and the code
-// that uses them is not built for this board.
+// cannot carry at all (SD for now) are left undefined, and the code that uses
+// them is not built for this board.
 //
 // Reserved, not assigned here:
-//   GPIO 1, 2, 3, 4, 43 (D0-D3, D6): W5500 Ethernet (SCK, MISO, MOSI, CS, RST),
-//                                     run without INT, in polling mode.
-//   GPIO 44 (D7):                     kept free for a future SD card CS.
-//   GPIO 7, 8, 9, 38-42:              SX1262 LoRa radio.
+//   GPIO 44 (D7):           kept free for a future SD card CS (the W5500 runs
+//                           without INT so it does not need this pin).
+//   GPIO 7, 8, 9, 38-42:    SX1262 LoRa radio.
 
 // Pins used to live in include/config.h. A stale copy there would silently
 // win over this file, so refuse to build until it is removed.
@@ -19,10 +18,6 @@
     defined(RS485_DE_PIN) || defined(SD_CS_PIN) || defined(SD_MOSI_PIN) || defined(SD_MISO_PIN) || \
     defined(SD_SCK_PIN)
 #error "Remove the *_PIN defines from include/config.h: pins now live in boards/<board>/BoardPins.h"
-#endif
-
-#if DL_ENABLE_MODBUS
-#error "This board wires no RS-485 transceiver: build it with -DDL_ENABLE_MODBUS=0."
 #endif
 
 #define BOARD_NAME "xiao_esp32s3"
@@ -33,3 +28,12 @@
 
 // No free pin for a DHT22 once the W5500 and the radio are wired.
 #define DHT_DATA_PIN -1
+
+// W5500 Ethernet on SPI3 (D0-D3, D6), the wiring proven in experiments/w5500_test.
+// It reaches the EMpro over Modbus TCP; MQTT still leaves over WiFi.
+#define ETH_SCK_PIN 1
+#define ETH_MISO_PIN 2
+#define ETH_MOSI_PIN 3
+#define ETH_CS_PIN 4
+#define ETH_RST_PIN 43
+#define ETH_INT_PIN -1 // polling mode

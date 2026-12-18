@@ -86,6 +86,10 @@ namespace Tag
     constexpr const char *L2 = "l2";
     constexpr const char *L3 = "l3";
     constexpr const char *TOTAL = "total";
+    // Line-to-line quantities, e.g. the voltage between phases L1 and L2.
+    constexpr const char *L12 = "l12";
+    constexpr const char *L23 = "l23";
+    constexpr const char *L31 = "l31";
 }
 
 /**
