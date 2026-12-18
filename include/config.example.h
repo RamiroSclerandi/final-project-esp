@@ -9,8 +9,8 @@
 #define WIFI_SSID "YOUR_WIFI_SSID"
 #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
 
-// --- HiveMQ Cloud MQTT broker -------------------------------------------
-#define MQTT_HOST "YOUR_HIVEMQ_HOST.s1.eu.hivemq.cloud"
+// --- MQTT broker (EMQX Cloud Serverless) ---------------------------------
+#define MQTT_HOST "YOUR_DEPLOYMENT.aka.us-east-1.emqxsl.com"
 #define MQTT_PORT 8883
 #define MQTT_USER "YOUR_MQTT_USER"
 #define MQTT_PASSWORD "YOUR_MQTT_PASSWORD"
