@@ -54,6 +54,8 @@ jobs:
         run: cp include/config.example.h include/config.h
       - name: Build firmware
         run: pio run -e esp32dev
+      - name: Build firmware for the XIAO ESP32-S3
+        run: pio run -e xiao_esp32s3
       # No hardware in CI: compiles test/test_target/ (WDT + cross-core
       # buffer checks) against env:esp32dev-test without flashing or running
       # it, so a change that breaks the on-target suite's build is still

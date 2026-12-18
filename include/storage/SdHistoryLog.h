@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "storage/HistoryNaming.h"
+#include "storage/IHistoryLog.h"
 
 /**
  * @brief Append-only measurement history on a micro-SD card (VSPI).
@@ -17,7 +18,7 @@
  *
  * Not thread-safe; owned by a single task (historyTask in main.cpp).
  */
-class SdHistoryLog
+class SdHistoryLog : public IHistoryLog
 {
 public:
     /** Pause between mount attempts while the card is absent or failed. */
@@ -41,7 +42,7 @@ public:
     SdHistoryLog &operator=(const SdHistoryLog &) = delete;
 
     /** @brief Mounts the card and creates the history directory. @return true if usable. */
-    bool begin();
+    bool begin() override;
 
     /**
      * @brief Appends line plus '\n' to the file at path, mounting first if a
@@ -49,7 +50,7 @@ public:
      *        when free space is low. path is never deleted.
      * @return false if the card is unavailable or the write was incomplete.
      */
-    bool append(const char *path, const char *line, size_t length);
+    bool append(const char *path, const char *line, size_t length) override;
 
     bool isMounted() const { return isCardMounted; }
 
