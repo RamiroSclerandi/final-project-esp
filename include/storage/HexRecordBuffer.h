@@ -10,17 +10,27 @@
  * the buffer keeps its file format (one text line per record) for every
  * transport, at the cost of doubling the stored size of binary records.
  *
- * A pending line that is not valid hex (a partial write after a power cut, or
- * a JSON record left over from a node switched to LoRaWAN) cannot be sent over
- * this transport, so peekOldest() drops it and counts it as a stored loss.
+ * A pending line that is not valid hex, or that decodes to more than the
+ * transport accepts (a partial write, two records glued by a power cut, or a
+ * JSON record left over from a node switched to LoRaWAN), could never be sent
+ * and would stall the replay behind it, so peekOldest() drops it and counts it
+ * as a stored loss.
+ *
+ * Only the WiFi-to-LoRaWAN switch is handled: a node moved back to WiFi sends
+ * its leftover hex lines as MQTT payloads, which the worker archives as invalid.
  */
 class HexRecordBuffer : public ILocalBuffer
 {
 public:
-    /** Largest binary record accepted; LoRaWAN uplinks stay well below it. */
+    /** Hard cap on the record limit; sizes the stack buffers. */
     static constexpr size_t MAX_RECORD_BYTES = 64;
 
-    explicit HexRecordBuffer(ILocalBuffer &inner) : _inner(inner) {}
+    /** @param maxRecordBytes Largest record the transport accepts, capped at MAX_RECORD_BYTES. */
+    HexRecordBuffer(ILocalBuffer &inner, size_t maxRecordBytes)
+        : _inner(inner),
+          _maxRecordBytes(maxRecordBytes < MAX_RECORD_BYTES ? maxRecordBytes : MAX_RECORD_BYTES)
+    {
+    }
 
     bool begin() override;
     /** @brief Append one binary record; rejects empty or oversized ones. */
@@ -41,4 +51,5 @@ public:
 
 private:
     ILocalBuffer &_inner;
+    size_t _maxRecordBytes;
 };

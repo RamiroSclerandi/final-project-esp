@@ -54,7 +54,7 @@ bool HexRecordBuffer::begin()
 
 bool HexRecordBuffer::append(const uint8_t *payload, size_t length)
 {
-    if (payload == nullptr || length == 0 || length > MAX_RECORD_BYTES)
+    if (payload == nullptr || length == 0 || length > _maxRecordBytes)
     {
         return false;
     }
@@ -87,7 +87,7 @@ size_t HexRecordBuffer::peekOldest(uint8_t *out, size_t outSize)
             return 0;
         }
         const size_t length = decodeHex(hex, hexLength, decoded);
-        if (length > 0)
+        if (length > 0 && length <= _maxRecordBytes)
         {
             if (out == nullptr || length > outSize)
             {

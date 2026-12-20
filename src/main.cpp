@@ -91,7 +91,7 @@ static JsonCodec jsonCodec;
 static CompactBinaryCodec compactCodec;
 static LittleFsBuffer localBuffer;
 // Binary records go through hex, so the newline-framed buffer keeps one record per line.
-static HexRecordBuffer hexBuffer(localBuffer);
+static HexRecordBuffer hexBuffer(localBuffer, LoRaWANTransport::MAX_UPLINK_BYTES);
 
 // Picked with the transport in setup(): JSON over WiFi, the compact binary over LoRaWAN.
 static IPayloadCodec *codec = &jsonCodec;
@@ -162,6 +162,10 @@ static void enqueueHistory(const SensorReading &reading, size_t length)
     record.isClockSynced = DeviceInfo::isClockSynced();
     record.epochSeconds = DeviceInfo::epochNow();
     record.bootCount = bootCount;
+    if (isBinaryPayload && length * 2 > sizeof(record.line))
+    {
+        return; // Cannot happen with a LoRaWAN-sized payload; never overrun the line.
+    }
     if (isBinaryPayload)
     {
         // The history is line-based text, like the local buffer.

@@ -12,6 +12,9 @@
 
 namespace
 {
+    // The LoRaWAN uplink budget, as main.cpp passes it.
+    constexpr size_t RECORD_LIMIT = 51;
+
     // Holds both bytes the text framing cannot carry: a NUL and a newline.
     const uint8_t BINARY_RECORD[] = {0x01, 0x00, 0x0A, 0xFF, 0x0A, 0x00, 0x7E};
 
@@ -43,7 +46,7 @@ void tearDown() {}
 void test_binary_record_round_trips_through_the_text_buffer(void)
 {
     LittleFsBuffer inner;
-    HexRecordBuffer buffer(inner);
+    HexRecordBuffer buffer(inner, RECORD_LIMIT);
     TEST_ASSERT_TRUE(buffer.begin());
 
     TEST_ASSERT_TRUE(buffer.append(BINARY_RECORD, sizeof(BINARY_RECORD)));
@@ -57,7 +60,7 @@ void test_binary_record_round_trips_through_the_text_buffer(void)
 void test_record_is_stored_as_one_hex_line(void)
 {
     LittleFsBuffer inner;
-    HexRecordBuffer buffer(inner);
+    HexRecordBuffer buffer(inner, RECORD_LIMIT);
     TEST_ASSERT_TRUE(buffer.begin());
 
     buffer.append(BINARY_RECORD, sizeof(BINARY_RECORD));
@@ -68,7 +71,7 @@ void test_record_is_stored_as_one_hex_line(void)
 void test_records_come_out_in_fifo_order(void)
 {
     LittleFsBuffer inner;
-    HexRecordBuffer buffer(inner);
+    HexRecordBuffer buffer(inner, RECORD_LIMIT);
     TEST_ASSERT_TRUE(buffer.begin());
     const uint8_t first[] = {0x0A};
     const uint8_t second[] = {0x00, 0x01};
@@ -90,9 +93,9 @@ void test_records_come_out_in_fifo_order(void)
 void test_rejects_empty_and_oversized_records(void)
 {
     LittleFsBuffer inner;
-    HexRecordBuffer buffer(inner);
+    HexRecordBuffer buffer(inner, RECORD_LIMIT);
     TEST_ASSERT_TRUE(buffer.begin());
-    uint8_t tooLong[HexRecordBuffer::MAX_RECORD_BYTES + 1] = {};
+    uint8_t tooLong[RECORD_LIMIT + 1] = {};
 
     TEST_ASSERT_FALSE(buffer.append(BINARY_RECORD, 0));
     TEST_ASSERT_FALSE(buffer.append(tooLong, sizeof(tooLong)));
@@ -102,7 +105,7 @@ void test_rejects_empty_and_oversized_records(void)
 void test_record_that_does_not_fit_out_is_kept(void)
 {
     LittleFsBuffer inner;
-    HexRecordBuffer buffer(inner);
+    HexRecordBuffer buffer(inner, RECORD_LIMIT);
     TEST_ASSERT_TRUE(buffer.begin());
     buffer.append(BINARY_RECORD, sizeof(BINARY_RECORD));
 
@@ -116,7 +119,7 @@ void test_record_that_does_not_fit_out_is_kept(void)
 void test_non_hex_lines_are_dropped_and_counted_before_the_next_valid_record(void)
 {
     LittleFsBuffer inner;
-    HexRecordBuffer buffer(inner);
+    HexRecordBuffer buffer(inner, RECORD_LIMIT);
     TEST_ASSERT_TRUE(buffer.begin());
     appendRawLine(inner, "{\"v\":1}"); // JSON left over from WiFi
     appendRawLine(inner, "0A0");       // odd length: a partial write
@@ -130,10 +133,28 @@ void test_non_hex_lines_are_dropped_and_counted_before_the_next_valid_record(voi
     TEST_ASSERT_EQUAL_UINT32(2, buffer.droppedCount());
 }
 
+void test_valid_hex_longer_than_the_limit_is_dropped_and_counted(void)
+{
+    LittleFsBuffer inner;
+    HexRecordBuffer buffer(inner, RECORD_LIMIT);
+    TEST_ASSERT_TRUE(buffer.begin());
+    // Two records glued by a power cut: valid hex, but no transport accepts it.
+    const std::string glued((RECORD_LIMIT + 1) * 2, 'A');
+    appendRawLine(inner, glued.c_str());
+    buffer.append(BINARY_RECORD, sizeof(BINARY_RECORD));
+
+    uint8_t out[HexRecordBuffer::MAX_RECORD_BYTES] = {};
+    TEST_ASSERT_EQUAL(sizeof(BINARY_RECORD), buffer.peekOldest(out, sizeof(out)));
+
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(BINARY_RECORD, out, sizeof(BINARY_RECORD));
+    TEST_ASSERT_EQUAL_UINT32(1, buffer.pendingCount());
+    TEST_ASSERT_EQUAL_UINT32(1, buffer.droppedCount());
+}
+
 void test_reports_the_inner_store_state(void)
 {
     LittleFsBuffer inner;
-    HexRecordBuffer buffer(inner);
+    HexRecordBuffer buffer(inner, RECORD_LIMIT);
     TEST_ASSERT_TRUE(buffer.begin());
 
     buffer.recordEmittedLoss();
@@ -152,6 +173,7 @@ int main(int, char **)
     RUN_TEST(test_rejects_empty_and_oversized_records);
     RUN_TEST(test_record_that_does_not_fit_out_is_kept);
     RUN_TEST(test_non_hex_lines_are_dropped_and_counted_before_the_next_valid_record);
+    RUN_TEST(test_valid_hex_longer_than_the_limit_is_dropped_and_counted);
     RUN_TEST(test_reports_the_inner_store_state);
     return UNITY_END();
 }
