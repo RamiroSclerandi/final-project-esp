@@ -7,7 +7,6 @@
 
 namespace
 {
-    constexpr const char *BAROMETER = "BMP280";
     constexpr const char *METER = "EMPRO";
 
     /** What one transmit window is reduced to. */
@@ -30,8 +29,6 @@ namespace
 
     // Order fixes both the offsets and the mask bits.
     constexpr Field FIELDS[] = {
-        {BAROMETER, Channel::TEMPERATURE, Tag::NONE, 2, true, 100, Reduction::MEAN},
-        {BAROMETER, Channel::PRESSURE, Tag::NONE, 2, false, 10, Reduction::MEAN},
         {METER, Channel::VOLTAGE, Tag::L1, 2, false, 10, Reduction::MEAN},
         {METER, Channel::VOLTAGE, Tag::L2, 2, false, 10, Reduction::MEAN},
         {METER, Channel::VOLTAGE, Tag::L3, 2, false, 10, Reduction::MEAN},

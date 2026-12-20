@@ -20,10 +20,13 @@ void tearDown() {}
 namespace
 {
     constexpr size_t MASK_OFFSET = 10;
-    constexpr size_t TEMPERATURE_OFFSET = 12;
-    constexpr size_t POWER_OFFSET = 39;
-    constexpr size_t ENERGY_OFFSET = 42;
+    constexpr size_t VOLTAGE_L1_OFFSET = 12;
+    constexpr size_t POWER_OFFSET = 35;
+    constexpr size_t ENERGY_OFFSET = 38;
+    constexpr uint16_t ALL_METER_BITS = 0x0FFF;
     constexpr uint8_t METER_CHANNELS = 12;
+    constexpr uint8_t VOLTAGE_L1_INDEX = 0;
+    constexpr uint8_t CURRENT_L1_INDEX = 6;
     constexpr uint8_t POWER_INDEX = 10;
     constexpr uint8_t ENERGY_INDEX = 11;
 
@@ -32,7 +35,7 @@ namespace
                                                     401.5f, 399.8f, 18.5f,  18.0f,
                                                     17.25f, 50.02f, 12.5f,  12345.68f};
 
-    /** A node with the real channel layout of the XIAO. */
+    /** The XIAO's meter, plus a barometer whose channels the uplink must leave out. */
     struct Node
     {
         Measurement meterChannels[METER_CHANNELS];
@@ -110,7 +113,7 @@ void test_all_valid_channels_match_the_golden()
 
 void test_message_leaves_room_for_mac_commands()
 {
-    TEST_ASSERT_EQUAL_size_t(46, CompactBinaryCodec::MESSAGE_BYTES);
+    TEST_ASSERT_EQUAL_size_t(42, CompactBinaryCodec::MESSAGE_BYTES);
     TEST_ASSERT_LESS_THAN_size_t(LoRaWANTransport::MAX_UPLINK_BYTES,
                                  CompactBinaryCodec::MESSAGE_BYTES);
 }
@@ -118,12 +121,12 @@ void test_message_leaves_room_for_mac_commands()
 void test_failed_channel_clears_only_its_mask_bit()
 {
     Node node;
-    node.barometer.setValue(0, 99.0f, false);
+    node.meter.setValue(VOLTAGE_L1_INDEX, 99.0f, false);
     node.accumulator.accumulate(node.registry);
     TEST_ASSERT_EQUAL_size_t(CompactBinaryCodec::MESSAGE_BYTES, node.encode());
-    TEST_ASSERT_EQUAL_HEX16(0x3FFE, node.mask());
-    TEST_ASSERT_EQUAL_HEX8(0, node.out[TEMPERATURE_OFFSET]);
-    TEST_ASSERT_EQUAL_HEX8(0, node.out[TEMPERATURE_OFFSET + 1]);
+    TEST_ASSERT_EQUAL_HEX16(ALL_METER_BITS & ~0x0001, node.mask());
+    TEST_ASSERT_EQUAL_HEX8(0, node.out[VOLTAGE_L1_OFFSET]);
+    TEST_ASSERT_EQUAL_HEX8(0, node.out[VOLTAGE_L1_OFFSET + 1]);
 }
 
 void test_empty_window_marks_every_channel_invalid()
@@ -136,21 +139,19 @@ void test_empty_window_marks_every_channel_invalid()
 void test_value_that_does_not_fit_is_invalid_not_clamped()
 {
     Node node;
-    node.barometer.setValue(0, 400.0f, true); // int16 hundredths end at 327.67
-    node.barometer.setValue(1, NAN, true);
+    node.meter.setValue(VOLTAGE_L1_INDEX, 7000.0f, true); // uint16 tenths end at 6553.5
+    node.meter.setValue(CURRENT_L1_INDEX, NAN, true);
     node.accumulator.accumulate(node.registry);
     node.encode();
-    TEST_ASSERT_EQUAL_HEX16(0x3FFC, node.mask());
+    TEST_ASSERT_EQUAL_HEX16(ALL_METER_BITS & ~0x0041, node.mask());
 }
 
 void test_negative_values_use_twos_complement()
 {
     Node node;
-    node.barometer.setValue(0, -5.25f, true);
     node.meter.setValue(POWER_INDEX, -1.5f, true);
     node.accumulator.accumulate(node.registry);
     node.encode();
-    TEST_ASSERT_EQUAL_STRING("FDF3", toHex(node.out + TEMPERATURE_OFFSET, 2).c_str());
     TEST_ASSERT_EQUAL_STRING("FFFA24", toHex(node.out + POWER_OFFSET, 3).c_str());
 }
 
@@ -166,6 +167,15 @@ void test_window_sends_mean_power_but_latest_energy()
     node.encode();
     TEST_ASSERT_EQUAL_STRING("003A98", toHex(node.out + POWER_OFFSET, 3).c_str());    // 15000 W
     TEST_ASSERT_EQUAL_STRING("00002AF8", toHex(node.out + ENERGY_OFFSET, 4).c_str()); // 110 kWh
+}
+
+void test_barometer_channels_are_not_sent()
+{
+    Node node;
+    node.barometer.setValue(0, 99.0f, false);
+    node.accumulator.accumulate(node.registry);
+    TEST_ASSERT_EQUAL_size_t(CompactBinaryCodec::MESSAGE_BYTES, node.encode());
+    TEST_ASSERT_EQUAL_HEX16(ALL_METER_BITS, node.mask());
 }
 
 void test_counters_wrap_and_lost_saturates()
@@ -197,6 +207,7 @@ int main(int, char **)
     RUN_TEST(test_value_that_does_not_fit_is_invalid_not_clamped);
     RUN_TEST(test_negative_values_use_twos_complement);
     RUN_TEST(test_window_sends_mean_power_but_latest_energy);
+    RUN_TEST(test_barometer_channels_are_not_sent);
     RUN_TEST(test_counters_wrap_and_lost_saturates);
     RUN_TEST(test_short_buffer_writes_nothing);
     return UNITY_END();
