@@ -21,6 +21,19 @@ namespace ProvisioningTimeout
     // return.
     constexpr uint32_t HARD_CAP_MS = 300000;
 
+    // Native USB re-enumerates on every reset, so the host's terminal only
+    // reopens the port a few seconds into boot. Covers that reconnect.
+    constexpr uint32_t CONSOLE_WAIT_MS = 8000;
+
+    /**
+     * @return true while the boot menu should keep waiting for a terminal to
+     *         open the console, before it offers its reopen window.
+     */
+    inline bool isWaitingForConsole(bool isConsoleOpen, uint32_t nowMs, uint32_t waitStartMs)
+    {
+        return !isConsoleOpen && !Deadline::hasElapsed(nowMs, waitStartMs, CONSOLE_WAIT_MS);
+    }
+
     /** @return true once no input has arrived within INPUT_TIMEOUT_MS. */
     inline bool hasTimedOut(uint32_t nowMs, uint32_t waitStartMs)
     {

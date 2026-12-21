@@ -127,6 +127,29 @@ void test_first_send_proceeds_after_sync_timeout(void)
     TEST_ASSERT_TRUE(TransmitSchedule::isFirstSendAllowed(false, taskStart + 30000, taskStart));
 }
 
+void test_boot_menu_stops_waiting_once_a_console_opens(void)
+{
+    TEST_ASSERT_FALSE(ProvisioningTimeout::isWaitingForConsole(true, 1000, 0));
+}
+
+void test_boot_menu_keeps_waiting_for_a_console_before_the_limit(void)
+{
+    TEST_ASSERT_TRUE(ProvisioningTimeout::isWaitingForConsole(
+        false, ProvisioningTimeout::CONSOLE_WAIT_MS - 1, 0));
+}
+
+void test_boot_menu_gives_up_on_a_console_at_the_limit(void)
+{
+    TEST_ASSERT_FALSE(
+        ProvisioningTimeout::isWaitingForConsole(false, ProvisioningTimeout::CONSOLE_WAIT_MS, 0));
+}
+
+void test_boot_menu_console_wait_survives_millis_rollover(void)
+{
+    const uint32_t start = UINT32_MAX - 100;
+    TEST_ASSERT_TRUE(ProvisioningTimeout::isWaitingForConsole(false, 500, start));
+}
+
 void test_provisioning_not_timed_out_before_the_input_timeout(void)
 {
     TEST_ASSERT_FALSE(
@@ -386,6 +409,10 @@ int main(void)
     RUN_TEST(test_activity_timeout_hard_cap_wins_despite_recent_activity);
     RUN_TEST(test_read_wait_step_cap_fires_under_a_continuous_byte_stream);
     RUN_TEST(test_read_wait_step_is_idle_when_no_byte_and_not_timed_out);
+    RUN_TEST(test_boot_menu_stops_waiting_once_a_console_opens);
+    RUN_TEST(test_boot_menu_keeps_waiting_for_a_console_before_the_limit);
+    RUN_TEST(test_boot_menu_gives_up_on_a_console_at_the_limit);
+    RUN_TEST(test_boot_menu_console_wait_survives_millis_rollover);
     RUN_TEST(test_mqtt_timeouts_match_the_verified_seconds_values);
     RUN_TEST(test_dns_bound_matches_the_framework_wait);
     RUN_TEST(test_connect_sequence_feeds_the_watchdog_before_every_stage);

@@ -604,6 +604,21 @@ namespace
         }
     }
 
+    /**
+     * @return true once a terminal has the console open. On native USB (XIAO)
+     *         `Serial` stays false until the host reopens the port after the
+     *         reset; on a UART bridge (ESP32 DevKit) it is true at once.
+     */
+    bool waitForConsole()
+    {
+        const uint32_t waitStart = millis();
+        while (ProvisioningTimeout::isWaitingForConsole((bool)Serial, millis(), waitStart))
+        {
+            delay(50);
+        }
+        return (bool)Serial;
+    }
+
     bool operatorRequestedMenu()
     {
         Serial.printf("\n[Setup] Enviá cualquier tecla en %lu s para abrir la configuración...\n",
@@ -627,12 +642,14 @@ namespace
 void Provisioning::runIfNeeded(DeviceConfig &config)
 {
     const bool firstBoot = !config.isProvisioned();
+    const bool hasConsole = waitForConsole();
 
     if (firstBoot)
     {
         Serial.println("\n[Setup] Dispositivo sin configurar. Iniciando setup.");
     }
-    else if (!operatorRequestedMenu())
+    // Without a terminal nobody can press a key, so the window would only delay boot.
+    else if (!hasConsole || !operatorRequestedMenu())
     {
         Serial.printf("[Setup] Config vigente: transporte=%s, muestreo=%lu ms, envio=%lu ms\n",
                       transportName(config.transport()),
