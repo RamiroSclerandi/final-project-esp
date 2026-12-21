@@ -23,12 +23,14 @@
 #include "core/TransmitSchedule.h"
 #include "core/Watchdog.h"
 #include "core/WatchdogConfig.h"
+#include "codec/CompactBinaryCodec.h"
 #include "codec/JsonCodec.h"
 #include "sensors/SensorRegistry.h"
 #include "sensors/BMP280Sensor.h"
 #include "sensors/DHT22Sensor.h"
 #include "sensors/ModbusEnergyMeter.h"
 #include "sensors/meters/EmproMap.h"
+#include "storage/HexRecordBuffer.h"
 #include "storage/HistoryNaming.h"
 #include "storage/LittleFsBuffer.h"
 #include "storage/IHistoryLog.h"
@@ -41,6 +43,8 @@ struct SensorReading
 {
     // The largest message the transport accepts, plus its terminator.
     char payload[MqttLimits::MAX_PAYLOAD_BYTES + 1];
+    // Carried explicitly: a binary payload may contain zero bytes.
+    uint16_t length;
 };
 
 // ~2.5 KB per slot since the EMpro channels were added: 5 slots (was 10 x 1 KB)
@@ -83,8 +87,16 @@ static MeasurementAccumulator accumulator;
 // Global objects
 // ---------------------------------------------------------------------------
 static DeviceConfig deviceConfig;
-static JsonCodec codec;
+static JsonCodec jsonCodec;
+static CompactBinaryCodec compactCodec;
 static LittleFsBuffer localBuffer;
+// Binary records go through hex, so the newline-framed buffer keeps one record per line.
+static HexRecordBuffer hexBuffer(localBuffer, LoRaWANTransport::MAX_UPLINK_BYTES);
+
+// Picked with the transport in setup(): JSON over WiFi, the compact binary over LoRaWAN.
+static IPayloadCodec *codec = &jsonCodec;
+static ILocalBuffer *outbox = &localBuffer;
+static bool isBinaryPayload = false;
 
 static MQTTManager mqttManager(ROOT_CA_CERT);
 static WiFiMqttTransport wifiTransport(mqttManager);
@@ -124,10 +136,10 @@ static PayloadMeta buildMeta()
 
     meta.resetReason = emissionLedger.pendingResetReason();
 
-    meta.storeKind = localBuffer.kind();
-    meta.storeUsedPct = localBuffer.usedPercent();
-    meta.storePending = localBuffer.pendingCount();
-    meta.storeDropped = localBuffer.droppedCount();
+    meta.storeKind = outbox->kind();
+    meta.storeUsedPct = outbox->usedPercent();
+    meta.storePending = outbox->pendingCount();
+    meta.storeDropped = outbox->droppedCount();
 
     return meta;
 }
@@ -150,8 +162,27 @@ static void enqueueHistory(const SensorReading &reading, size_t length)
     record.isClockSynced = DeviceInfo::isClockSynced();
     record.epochSeconds = DeviceInfo::epochNow();
     record.bootCount = bootCount;
-    record.length = (uint16_t)length;
-    memcpy(record.line, reading.payload, length);
+    if (isBinaryPayload && length * 2 > sizeof(record.line))
+    {
+        return; // Cannot happen with a LoRaWAN-sized payload; never overrun the line.
+    }
+    if (isBinaryPayload)
+    {
+        // The history is line-based text, like the local buffer.
+        static constexpr char HEX_DIGITS[] = "0123456789ABCDEF";
+        for (size_t i = 0; i < length; i++)
+        {
+            const uint8_t byte = (uint8_t)reading.payload[i];
+            record.line[2 * i] = HEX_DIGITS[byte >> 4];
+            record.line[2 * i + 1] = HEX_DIGITS[byte & 0x0F];
+        }
+        record.length = (uint16_t)(length * 2);
+    }
+    else
+    {
+        record.length = (uint16_t)length;
+        memcpy(record.line, reading.payload, length);
+    }
 
     if (xQueueSend(historyQueue, &record, 0) == pdTRUE)
     {
@@ -267,13 +298,13 @@ static void sensorTask(void *pvParameters)
 
             // Static: 2.5 KB would crowd the 8 KB task stack. Single caller (this task).
             static SensorReading reading;
-            const size_t written = codec.encode(accumulator, meta,
-                                                (uint8_t *)reading.payload,
-                                                sizeof(reading.payload));
+            const size_t written = codec->encode(accumulator, meta, (uint8_t *)reading.payload,
+                                                 sizeof(reading.payload));
 
             // The window is closed regardless of the outcome, so a failed
             // encode cannot let stale samples leak into the next message.
             accumulator.reset(registry);
+            reading.length = (uint16_t)written;
 
             if (written > 0)
             {
@@ -295,7 +326,7 @@ static void sensorTask(void *pvParameters)
             {
                 attempt = EmissionOutcome::SendAttempt::QueuedOk;
             }
-            else if (localBuffer.append((const uint8_t *)reading.payload, written))
+            else if (outbox->append((const uint8_t *)reading.payload, written))
             {
                 attempt = EmissionOutcome::SendAttempt::BufferedOk;
             }
@@ -322,7 +353,7 @@ static void sensorTask(void *pvParameters)
                 // The link is down and the in-RAM queue is full; persisting
                 // here is what keeps the reading instead of dropping it.
                 Serial.printf("[Sensor] Cola llena — guardado local (%lu pendientes).\n",
-                              (unsigned long)localBuffer.pendingCount());
+                              (unsigned long)outbox->pendingCount());
                 break;
             case EmissionOutcome::SendAttempt::QueueFullAndBufferFailed:
                 Serial.println("[Sensor] Cola llena y sin respaldo — lectura PERDIDA.");
@@ -347,7 +378,7 @@ static void replayOneBufferedRecord()
 {
     static uint8_t record[sizeof(SensorReading::payload)];
 
-    const size_t length = localBuffer.peekOldest(record, sizeof(record));
+    const size_t length = outbox->peekOldest(record, sizeof(record));
     if (length == 0)
     {
         return;
@@ -358,7 +389,7 @@ static void replayOneBufferedRecord()
         // Removed only after a confirmed send. If the removal is lost to a
         // reset the record is sent twice, which the database deduplicates on
         // (sensor_id, timestamp) — the safe direction to fail in.
-        localBuffer.dropOldest();
+        outbox->dropOldest();
     }
 }
 
@@ -381,25 +412,33 @@ static void networkTask(void *pvParameters)
         static SensorReading reading;
         if (xQueueReceive(dataQueue, &reading, pdMS_TO_TICKS(100)) == pdTRUE)
         {
-            const size_t length = strlen(reading.payload);
+            const size_t length = reading.length;
 
             if (transport->send((const uint8_t *)reading.payload, length))
             {
-                Serial.printf("[%s] Enviado: %s\n", transport->name(), reading.payload);
+                if (isBinaryPayload)
+                {
+                    Serial.printf("[%s] Enviado: %u B\n", transport->name(), (unsigned)length);
+                }
+                else
+                {
+                    Serial.printf("[%s] Enviado: %.*s\n", transport->name(), (int)length,
+                                  reading.payload);
+                }
             }
-            else if (!localBuffer.append((const uint8_t *)reading.payload, length))
+            else if (!outbox->append((const uint8_t *)reading.payload, length))
             {
                 // Post-emission double failure: seq was already stamped for
                 // this reading, so this shows up downstream as a seq gap.
                 // The loss itself belongs in meta.store.drop, not meta.lost
                 // — the record is gone from local storage the same way an
                 // eviction is, not a pre-emission device drop (G-10).
-                localBuffer.recordEmittedLoss();
+                outbox->recordEmittedLoss();
                 Serial.printf("[%s] Envio fallido y sin respaldo — PERDIDO.\n",
                               transport->name());
             }
         }
-        else if (transport->isReady() && localBuffer.hasPending())
+        else if (transport->isReady() && outbox->hasPending())
         {
             // Nothing live to send: use the idle slot to drain the backlog.
             replayOneBufferedRecord();
@@ -528,6 +567,18 @@ static ITransport *selectTransport()
 }
 
 // ---------------------------------------------------------------------------
+// Matches the message format to the configured transport. Runs before any
+// task starts, so the pointers never change while they are read.
+// ---------------------------------------------------------------------------
+static void selectPayloadFormat()
+{
+    isBinaryPayload = deviceConfig.transport() == TransportKind::LORAWAN;
+    codec = isBinaryPayload ? static_cast<IPayloadCodec *>(&compactCodec) : &jsonCodec;
+    outbox = isBinaryPayload ? static_cast<ILocalBuffer *>(&hexBuffer) : &localBuffer;
+    Serial.printf("[Codec] Formato: %s\n", codec->name());
+}
+
+// ---------------------------------------------------------------------------
 // setup
 // ---------------------------------------------------------------------------
 void setup()
@@ -569,7 +620,8 @@ void setup()
     applyStoredCredentials();
 
     // 3. Local buffer, before anything can produce a reading to persist
-    localBuffer.begin();
+    selectPayloadFormat();
+    outbox->begin();
 
     // 4. Initialize shared buses before any sensor uses them
     Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
