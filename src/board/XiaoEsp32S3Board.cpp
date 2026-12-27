@@ -4,6 +4,7 @@
 #include "config/AddressValidation.h"
 #include "config/DeviceConfig.h"
 #include "modbus/ModbusTcpLink.h"
+#include "transport/Sx1262UplinkRadio.h"
 
 // Core 3 only: ETH and the Network manager stay in this file so shared code
 // keeps building on the esp32dev's core 2.
@@ -160,6 +161,12 @@ bool Board::beginNetwork(const DeviceConfig &config)
 IModbusLink *Board::modbusLink()
 {
     return &meterLink;
+}
+
+IUplinkRadio *Board::uplinkRadio()
+{
+    static Sx1262UplinkRadio radio;
+    return &radio;
 }
 
 void Board::logNetworkState()

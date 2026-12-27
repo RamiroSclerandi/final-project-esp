@@ -24,10 +24,10 @@ void test_offline_restart_threshold_is_thirty_minutes(void)
     TEST_ASSERT_EQUAL_UINT32(30UL * 60UL * 1000UL, OfflineRestart::THRESHOLD_MS);
 }
 
-void test_lorawan_stub_never_reports_an_outage_a_restart_could_fix(void)
+void test_lorawan_never_reports_an_outage_a_restart_could_fix(void)
 {
-    // The radio stack does not exist yet, so a restart can never bring the
-    // link up. Reading the MQTT clock instead (never connected under
+    // The transport already retries the radio and the join by itself, so a
+    // restart adds nothing. Reading the MQTT clock instead (never connected under
     // LoRaWAN) rebooted the node every 30 min, resetting seq and meta.lost
     // and bumping meta.boot for nothing.
     LoRaWANTransport lora;
@@ -41,6 +41,6 @@ int main(void)
     RUN_TEST(test_offline_restart_not_due_up_to_the_threshold);
     RUN_TEST(test_offline_restart_due_past_the_threshold);
     RUN_TEST(test_offline_restart_threshold_is_thirty_minutes);
-    RUN_TEST(test_lorawan_stub_never_reports_an_outage_a_restart_could_fix);
+    RUN_TEST(test_lorawan_never_reports_an_outage_a_restart_could_fix);
     return UNITY_END();
 }

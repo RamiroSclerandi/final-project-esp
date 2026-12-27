@@ -43,6 +43,9 @@ namespace CredentialKey
     constexpr const char *MqttHost = "mqttHost";
     constexpr const char *MqttUser = "mqttUser";
     constexpr const char *MqttPassword = "mqttPass";
+    constexpr const char *LoraDevEui = "loraDevEui";
+    constexpr const char *LoraJoinEui = "loraJoinEui";
+    constexpr const char *LoraAppKey = "loraAppKey";
 }
 
 /** Longest credential this device stores, including the terminator. */

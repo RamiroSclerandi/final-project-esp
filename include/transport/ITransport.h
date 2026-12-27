@@ -68,6 +68,12 @@ public:
      */
     virtual uint32_t millisOffline() const = 0;
 
+    /**
+     * @return true when readings kept during an outage may be sent later.
+     *         False when the receiver would store them with the wrong time.
+     */
+    virtual bool canReplayBacklog() const { return true; }
+
     /** @return Short transport name for logs and telemetry, e.g. "wifi-mqtt". */
     virtual const char *name() const = 0;
 };
