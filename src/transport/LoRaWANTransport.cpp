@@ -1,29 +1,106 @@
 #include "transport/LoRaWANTransport.h"
 
+#include "config/LoRaWANKeys.h"
+
 #include <Arduino.h>
+
+void LoRaWANTransport::configure(IUplinkRadio *radio, const char *devEui, const char *joinEui,
+                                 const char *appKey)
+{
+    _radio = radio;
+    _hasKeys = LoRaWANKeys::parse(devEui, joinEui, appKey, _keys);
+}
 
 bool LoRaWANTransport::begin()
 {
-    Serial.println("[LoRaWAN] NO IMPLEMENTADO — falta el radio SX1276/SX1262 y el stack.");
-    Serial.println("[LoRaWAN] El nodo no va a transmitir. Elegí WiFi en el setup (tecla 1).");
-    return false;
+    if (_radio == nullptr)
+    {
+        Serial.println("[LoRaWAN] Esta placa no tiene radio. Elegí WiFi en el setup (tecla 1).");
+        return false;
+    }
+    if (!_hasKeys)
+    {
+        Serial.println("[LoRaWAN] Faltan claves o no son validas: cargá DevEUI, JoinEUI y AppKey "
+                       "en el setup (teclas i, j, k).");
+        return false;
+    }
+    return startRadio();
+}
+
+bool LoRaWANTransport::startRadio()
+{
+    _isStarted = _radio->begin(_keys);
+    if (!_isStarted)
+    {
+        _backoff.recordFailure();
+    }
+    return _isStarted;
 }
 
 bool LoRaWANTransport::isReady() const
 {
-    return false;
+    return _isStarted && _radio->isJoined();
 }
 
 void LoRaWANTransport::poll()
 {
-    // Nothing to service until the radio stack exists.
+    if (_radio == nullptr || !_hasKeys || isReady() || !_backoff.shouldRetry())
+    {
+        return;
+    }
+    if (!_isStarted && !startRadio())
+    {
+        return;
+    }
+    joinNetwork();
+}
+
+void LoRaWANTransport::joinNetwork()
+{
+    if (!_radio->join())
+    {
+        _backoff.recordFailure();
+        return;
+    }
+    _backoff.recordSuccess();
+    _ackPolicy.reset();
 }
 
 bool LoRaWANTransport::send(const uint8_t *payload, size_t length)
 {
-    (void)payload;
-    (void)length;
+    if (!isReady() || length > MAX_UPLINK_BYTES)
+    {
+        return false;
+    }
+
+    switch (_radio->send(payload, length, _ackPolicy.shouldConfirm()))
+    {
+    case UplinkResult::SENT:
+        _ackPolicy.recordUnconfirmed();
+        return true;
+    case UplinkResult::ACKED:
+        _ackPolicy.recordAck();
+        return true;
+    case UplinkResult::MISSED_ACK:
+        handleMissedAck();
+        // Transmitted: only the acknowledgement is missing, the data may have arrived.
+        return true;
+    case UplinkResult::NOT_JOINED:
+    case UplinkResult::FAILED:
+        break;
+    }
     return false;
+}
+
+void LoRaWANTransport::handleMissedAck()
+{
+    _ackPolicy.recordMissedAck();
+    if (_ackPolicy.isRejoinDue())
+    {
+        Serial.println("[LoRaWAN] Varias confirmaciones perdidas: se repite el alta en la red.");
+        _radio->forgetSession();
+        _ackPolicy.reset();
+    }
 }
 
 size_t LoRaWANTransport::maxPayloadSize() const
@@ -33,17 +110,22 @@ size_t LoRaWANTransport::maxPayloadSize() const
 
 int LoRaWANTransport::linkQuality() const
 {
-    return 0;
+    return _radio != nullptr ? _radio->lastRssi() : 0;
 }
 
 uint32_t LoRaWANTransport::millisOffline() const
 {
-    // No radio stack yet: restarting cannot bring the link up, it would only
-    // reset seq and meta.lost and bump meta.boot every 30 min.
+    // poll() already restarts the radio and the join. Rebooting would add
+    // nothing and would reset seq and meta.lost every 30 min.
     return 0;
 }
 
 const char *LoRaWANTransport::name() const
 {
     return "lorawan";
+}
+
+bool LoRaWANTransport::canReplayBacklog() const
+{
+    return false;
 }

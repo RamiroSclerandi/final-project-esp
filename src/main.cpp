@@ -11,6 +11,7 @@
 #include "board/Board.h"
 #include "config/DeviceConfig.h"
 #include "config/Provisioning.h"
+#include "core/ConfigLimits.h"
 #include "core/DeviceInfo.h"
 #include "core/EmissionLedger.h"
 #include "core/EmissionOutcome.h"
@@ -326,7 +327,8 @@ static void sensorTask(void *pvParameters)
             {
                 attempt = EmissionOutcome::SendAttempt::QueuedOk;
             }
-            else if (outbox->append((const uint8_t *)reading.payload, written))
+            else if (transport->canReplayBacklog() &&
+                     outbox->append((const uint8_t *)reading.payload, written))
             {
                 attempt = EmissionOutcome::SendAttempt::BufferedOk;
             }
@@ -406,7 +408,8 @@ static void networkTask(void *pvParameters)
 
         transport->poll();
         Board::logNetworkState();
-        DeviceInfo::serviceTimeSync(transport->isReady());
+        // LoRaWAN carries no IP traffic, so there is no NTP server to reach.
+        DeviceInfo::serviceTimeSync(!isBinaryPayload && transport->isReady());
 
         // Static: 2.5 KB would crowd the 8 KB stack the TLS client also needs.
         static SensorReading reading;
@@ -426,7 +429,8 @@ static void networkTask(void *pvParameters)
                                   reading.payload);
                 }
             }
-            else if (!outbox->append((const uint8_t *)reading.payload, length))
+            else if (!transport->canReplayBacklog() ||
+                     !outbox->append((const uint8_t *)reading.payload, length))
             {
                 // Post-emission double failure: seq was already stamped for
                 // this reading, so this shows up downstream as a seq gap.
@@ -438,7 +442,7 @@ static void networkTask(void *pvParameters)
                               transport->name());
             }
         }
-        else if (transport->isReady() && outbox->hasPending())
+        else if (transport->canReplayBacklog() && transport->isReady() && outbox->hasPending())
         {
             // Nothing live to send: use the idle slot to drain the backlog.
             replayOneBufferedRecord();
@@ -554,11 +558,23 @@ static void applyStoredCredentials()
     Serial.printf("[Config] WiFi \"%s\", broker %s:%d\n", ssid, host, MQTT_PORT);
 }
 
+static void configureLoRaWAN()
+{
+    char devEui[CREDENTIAL_MAX_LENGTH];
+    char joinEui[CREDENTIAL_MAX_LENGTH];
+    char appKey[CREDENTIAL_MAX_LENGTH];
+    deviceConfig.credential(CredentialKey::LoraDevEui, devEui, sizeof(devEui), nullptr);
+    deviceConfig.credential(CredentialKey::LoraJoinEui, joinEui, sizeof(joinEui), nullptr);
+    deviceConfig.credential(CredentialKey::LoraAppKey, appKey, sizeof(appKey), nullptr);
+    loraTransport.configure(Board::uplinkRadio(), devEui, joinEui, appKey);
+}
+
 static ITransport *selectTransport()
 {
     switch (deviceConfig.transport())
     {
     case TransportKind::LORAWAN:
+        configureLoRaWAN();
         return &loraTransport;
     case TransportKind::WIFI_MQTT:
     default:
@@ -611,7 +627,10 @@ void setup()
     Provisioning::runIfNeeded(deviceConfig);
 
     samplingInterval.store(deviceConfig.samplingIntervalMs());
-    transmitInterval.store(deviceConfig.transmitIntervalMs());
+    transmitInterval.store(
+        deviceConfig.transport() == TransportKind::LORAWAN
+            ? ConfigLimits::clampLoRaWANTransmitMs(deviceConfig.transmitIntervalMs())
+            : deviceConfig.transmitIntervalMs());
     bootCount = deviceConfig.nextBootCount();
     Serial.printf("[Config] Arranque numero %lu\n", (unsigned long)bootCount);
 

@@ -1,6 +1,8 @@
 #include "config/Provisioning.h"
 
+#include "board/Board.h"
 #include "config/AddressValidation.h"
+#include "config/LoRaWANKeys.h"
 #include "core/ConfigLimits.h"
 #include "core/Deadline.h"
 #include "core/DeviceInfo.h"
@@ -202,6 +204,84 @@ namespace
         {
             Serial.printf(" %s %s\n", label, buffer);
         }
+    }
+
+    void printLoRaWANSettings(const DeviceConfig &config)
+    {
+        printCredential(config, CredentialKey::LoraDevEui, " i) LoRaWAN DevEUI .........", false);
+        printCredential(config, CredentialKey::LoraJoinEui, " j) LoRaWAN JoinEUI ........", false);
+        printCredential(config, CredentialKey::LoraAppKey, " k) LoRaWAN AppKey .........", true);
+    }
+
+    void editLoRaWANKey(DeviceConfig &config, const char *key, const char *label, size_t byteCount,
+                        bool masked)
+    {
+        char buffer[CREDENTIAL_MAX_LENGTH];
+        Serial.printf("\n\n  %s, %u digitos hexadecimales (Enter = sin cambios): ", label,
+                      (unsigned)(byteCount * 2));
+        if (!readLine(buffer, sizeof(buffer), masked))
+        {
+            Serial.println("  Sin cambios.");
+            return;
+        }
+        if (!LoRaWANKeys::isHex(buffer, byteCount))
+        {
+            Serial.println("  No es valido (largo o caracteres), sin cambios.");
+            return;
+        }
+        config.setCredential(key, buffer);
+        Serial.printf("  %s actualizado.\n", label);
+    }
+
+    /** @return true when `choice` was one of the LoRaWAN entries. */
+    bool handleLoRaWANChoice(DeviceConfig &config, char choice)
+    {
+        switch (choice)
+        {
+        case 'i':
+        case 'I':
+            editLoRaWANKey(config, CredentialKey::LoraDevEui, "DevEUI", LoRaWANKeys::EUI_BYTES,
+                           false);
+            return true;
+        case 'j':
+        case 'J':
+            editLoRaWANKey(config, CredentialKey::LoraJoinEui, "JoinEUI", LoRaWANKeys::EUI_BYTES,
+                           false);
+            return true;
+        case 'k':
+        case 'K':
+            editLoRaWANKey(config, CredentialKey::LoraAppKey, "AppKey", LoRaWANKeys::APP_KEY_BYTES,
+                           true);
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    void selectLoRaWAN(DeviceConfig &config)
+    {
+        config.setTransport(TransportKind::LORAWAN);
+        Serial.println("  Conectá la antena ANTES de arrancar: sin ella se puede dañar la radio.");
+        if (config.transmitIntervalMs() < ConfigLimits::LORAWAN_TRANSMIT_MIN_MS)
+        {
+            config.setTransmitIntervalMs(ConfigLimits::LORAWAN_TRANSMIT_DEFAULT_MS);
+            Serial.println(
+                "  Intervalo de envio -> 300000 ms (5 min), por ser una red compartida.");
+        }
+    }
+
+    void editTransmitInterval(DeviceConfig &config)
+    {
+        Serial.print("\n\n  Intervalo de envio en ms (Enter = sin cambios): ");
+        const uint32_t requested = readNumber(config.transmitIntervalMs());
+        if (config.transport() == TransportKind::LORAWAN &&
+            requested < ConfigLimits::LORAWAN_TRANSMIT_MIN_MS)
+        {
+            Serial.printf("\n  Con LoRaWAN el minimo es %lu ms, sin cambios.\n",
+                          (unsigned long)ConfigLimits::LORAWAN_TRANSMIT_MIN_MS);
+            return;
+        }
+        config.setTransmitIntervalMs(requested);
     }
 
 #if DL_ENABLE_MODBUS
@@ -460,6 +540,10 @@ namespace
 #if DL_ENABLE_MODBUS
         printNetworkSettings(config);
 #endif
+        if (Board::uplinkRadio() != nullptr)
+        {
+            printLoRaWANSettings(config);
+        }
 
         Serial.println("\n 9) Reset de fabrica");
         Serial.println(" 0) Guardar y arrancar");
@@ -483,7 +567,7 @@ namespace
         else if (key == '2')
         {
             Serial.println(key);
-            config.setTransport(TransportKind::LORAWAN);
+            selectLoRaWAN(config);
         }
         else if (key == NO_KEY)
         {
@@ -559,8 +643,7 @@ namespace
         }
 
         case '6':
-            Serial.print("\n\n  Intervalo de envio en ms (Enter = sin cambios): ");
-            config.setTransmitIntervalMs(readNumber(config.transmitIntervalMs()));
+            editTransmitInterval(config);
             return false;
 
         case '7':
@@ -599,6 +682,10 @@ namespace
                 return false;
             }
 #endif
+            if (Board::uplinkRadio() != nullptr && handleLoRaWANChoice(config, choice))
+            {
+                return false;
+            }
             Serial.println("\n  Opcion invalida.");
             return false;
         }

@@ -39,4 +39,14 @@ namespace ConfigLimits
         }
         return intervalMs;
     }
+
+    /** Agreed with the network's operator: 5 min in service, 1 min only for tests. */
+    constexpr uint32_t LORAWAN_TRANSMIT_DEFAULT_MS = 300000;
+    constexpr uint32_t LORAWAN_TRANSMIT_MIN_MS = 60000;
+
+    /** @return intervalMs, raised to the shared LoRaWAN network's minimum. */
+    inline uint32_t clampLoRaWANTransmitMs(uint32_t intervalMs)
+    {
+        return intervalMs < LORAWAN_TRANSMIT_MIN_MS ? LORAWAN_TRANSMIT_MIN_MS : intervalMs;
+    }
 }

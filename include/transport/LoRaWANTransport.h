@@ -1,27 +1,16 @@
 #pragma once
 
+#include "transport/ConnectionBackoff.h"
 #include "transport/ITransport.h"
+#include "transport/IUplinkRadio.h"
+#include "transport/UplinkAckPolicy.h"
 
 /**
- * @brief LoRaWAN transport — INTERFACE ONLY, NOT IMPLEMENTED YET.
+ * @brief LoRaWAN Class A transport: joining, acknowledgement sampling and the
+ *        decision to join again. The chip itself is behind IUplinkRadio.
  *
- * The class exists so the transport can be selected, logged and reasoned about
- * before the radio hardware is available. begin() fails loudly rather than
- * pretending to work, so a node configured for LoRaWAN reports honestly instead
- * of silently dropping every reading.
- *
- * Pending before this can be implemented:
- *
- *  - Radio hardware. The ESP32-WROOM-32D has no LoRa transceiver; it needs an
- *    SX1276/SX1262 over SPI, or a board that integrates both radios.
- *  - A LoRaWAN stack (MCCI LMIC or RadioLib) and the OTAA credentials
- *    (DevEUI, JoinEUI, AppKey) issued by the network server.
- *  - The regional frequency plan, which must match the gateway.
- *  - CompactBinaryCodec: JSON does not fit in a LoRaWAN uplink.
- *
- * Downlink note: in Class A the node only listens during two short windows
- * right after transmitting, so remote configuration arrives with a latency of
- * up to one transmit interval rather than immediately.
+ * Readings that could not be sent are not replayed: AURA stamps a message when
+ * it arrives, so a late one would be stored with the wrong time.
  */
 class LoRaWANTransport : public ITransport
 {
@@ -33,6 +22,14 @@ public:
      */
     static constexpr size_t MAX_UPLINK_BYTES = 51;
 
+    /**
+     * @brief Sets the radio and the OTAA keys, as hex text. Call before begin().
+     * @param radio nullptr on a board without one.
+     */
+    void configure(IUplinkRadio *radio, const char *devEui, const char *joinEui,
+                   const char *appKey);
+
+    /** @brief Starts the radio. The join itself runs from poll(), because it blocks. */
     bool begin() override;
     bool isReady() const override;
     void poll() override;
@@ -41,4 +38,17 @@ public:
     int linkQuality() const override;
     uint32_t millisOffline() const override;
     const char *name() const override;
+    bool canReplayBacklog() const override;
+
+private:
+    bool startRadio();
+    void joinNetwork();
+    void handleMissedAck();
+
+    IUplinkRadio *_radio = nullptr;
+    OtaaKeys _keys = {};
+    bool _hasKeys = false;
+    bool _isStarted = false;
+    ConnectionBackoff _backoff;
+    UplinkAckPolicy _ackPolicy;
 };

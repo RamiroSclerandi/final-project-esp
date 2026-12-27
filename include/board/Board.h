@@ -3,6 +3,7 @@
 class DeviceConfig;
 class IHistoryLog;
 class IModbusLink;
+class IUplinkRadio;
 
 /**
  * @brief Composition seam for what differs between boards beyond pin numbers.
@@ -20,6 +21,9 @@ namespace Board
 
     /** @brief The link the energy meter is read through, or nullptr when the board has none. */
     IModbusLink *modbusLink();
+
+    /** @brief The board's LoRaWAN radio, or nullptr when it has none. */
+    IUplinkRadio *uplinkRadio();
 
     /**
      * @brief Starts the board's own network interface (the W5500 on the XIAO)
