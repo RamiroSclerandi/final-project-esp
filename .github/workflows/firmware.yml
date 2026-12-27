@@ -31,6 +31,8 @@ jobs:
         run: pio test -e native
       - name: Host unit tests under ASan/UBSan
         run: pio test -e native-asan
+      - name: ChirpStack codec tests
+        run: node chirpstack/tests/test_codec.js
       # --fail-on-defect matches exact severities, so both levels are listed.
       - name: Static analysis against the baseline
         run: pio check -e esp32dev --fail-on-defect=medium --fail-on-defect=high
