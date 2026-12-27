@@ -691,14 +691,46 @@ namespace
         }
     }
 
-    bool operatorRequestedMenu()
+    /**
+     * @return true once a host is reading the console. On native USB (XIAO)
+     *         that does not mean a terminal is open: the PC drains the port on
+     *         its own. On a UART bridge (ESP32 DevKit) it is true at once.
+     */
+    bool waitForConsole()
+    {
+        const uint32_t waitStart = millis();
+        while (ProvisioningTimeout::isWaitingForConsole((bool)Serial, millis(), waitStart))
+        {
+            delay(50);
+        }
+        return (bool)Serial;
+    }
+
+    void printReopenPrompt(uint32_t remainingMs)
     {
         Serial.printf("\n[Setup] Enviá cualquier tecla en %lu s para abrir la configuración...\n",
-                      (unsigned long)(Provisioning::REOPEN_WINDOW_MS / 1000));
+                      (unsigned long)((remainingMs + 999) / 1000));
+    }
 
-        const uint32_t deadline = millis() + Provisioning::REOPEN_WINDOW_MS;
-        while (millis() < deadline)
+    bool operatorRequestedMenu()
+    {
+        const uint32_t windowStart = millis();
+        uint32_t lastPrompt = windowStart;
+        printReopenPrompt(Provisioning::REOPEN_WINDOW_MS);
+
+        while (true)
         {
+            const uint32_t now = millis();
+            if (Deadline::hasElapsed(now, windowStart, Provisioning::REOPEN_WINDOW_MS))
+            {
+                return false;
+            }
+            // Repeated because a terminal that connects late has missed the earlier ones.
+            if (Provisioning::REPEATS_PROMPT && ProvisioningTimeout::isPromptDue(now, lastPrompt))
+            {
+                lastPrompt = now;
+                printReopenPrompt(Provisioning::REOPEN_WINDOW_MS - (now - windowStart));
+            }
             if (Serial.available())
             {
                 drainSerialInput();
@@ -706,20 +738,20 @@ namespace
             }
             delay(50);
         }
-
-        return false;
     }
 }
 
 void Provisioning::runIfNeeded(DeviceConfig &config)
 {
     const bool firstBoot = !config.isProvisioned();
+    const bool hasConsole = waitForConsole();
 
     if (firstBoot)
     {
         Serial.println("\n[Setup] Dispositivo sin configurar. Iniciando setup.");
     }
-    else if (!operatorRequestedMenu())
+    // Without a host nobody can press a key, so the window would only delay boot.
+    else if (!hasConsole || !operatorRequestedMenu())
     {
         Serial.printf("[Setup] Config vigente: transporte=%s, muestreo=%lu ms, envio=%lu ms\n",
                       transportName(config.transport()),
@@ -728,6 +760,27 @@ void Provisioning::runIfNeeded(DeviceConfig &config)
         return;
     }
 
+    runMenu(config);
+}
+
+bool Provisioning::isMenuRequested()
+{
+    if (!HAS_MENU_KEY)
+    {
+        return false;
+    }
+    while (Serial.available())
+    {
+        if (ProvisioningTimeout::isMenuKey(Serial.read()))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Provisioning::runMenu(DeviceConfig &config)
+{
     drainSerialInput();
 
     // Every individual wait already bounds itself (waitForKey()'s window is

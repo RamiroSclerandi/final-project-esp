@@ -14,8 +14,19 @@
  */
 namespace Provisioning
 {
-    /** Seconds the boot menu waits for a keypress on an already-set-up device. */
+    /**
+     * How long the boot menu waits for a keypress on an already-set-up device.
+     * Longer on native USB: the terminal has to reopen the port after a reset.
+     */
+#if defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
+    constexpr uint32_t REOPEN_WINDOW_MS = 10000;
+    constexpr bool REPEATS_PROMPT = true;
+    constexpr bool HAS_MENU_KEY = true;
+#else
     constexpr uint32_t REOPEN_WINDOW_MS = 3000;
+    constexpr bool REPEATS_PROMPT = false;
+    constexpr bool HAS_MENU_KEY = false;
+#endif
 
     /**
      * @brief Run provisioning if needed, then leave the configuration ready.
@@ -26,4 +37,13 @@ namespace Provisioning
      * @param config  Opened DeviceConfig to read and update.
      */
     void runIfNeeded(DeviceConfig &config);
+
+    /**
+     * @return true when the operator pressed the menu key on a running node.
+     *         Native USB only: noise on a floating UART must not open the menu.
+     */
+    bool isMenuRequested();
+
+    /** @brief Runs the setup menu until the operator leaves it. Blocks for minutes. */
+    void runMenu(DeviceConfig &config);
 }

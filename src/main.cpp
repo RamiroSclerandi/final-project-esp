@@ -112,6 +112,8 @@ static QueueHandle_t historyQueue = nullptr;
 static std::atomic<uint32_t> samplingInterval;
 static std::atomic<uint32_t> transmitInterval;
 static uint32_t bootCount = 0;
+// Set by networkTask while it runs the setup menu; sensorTask stops sampling meanwhile.
+static std::atomic<bool> isMenuOpen{false};
 
 // Owns seq/meta.lost/pendingResetReason (G-10). Single writer (sensorTask),
 // so it needs no synchronization — see include/core/EmissionLedger.h.
@@ -280,6 +282,11 @@ static void sensorTask(void *pvParameters)
     while (true)
     {
         esp_task_wdt_reset();
+        if (isMenuOpen.load())
+        {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
 
         registry.readAll();
         accumulator.accumulate(registry);
@@ -396,6 +403,21 @@ static void replayOneBufferedRecord()
 }
 
 // ---------------------------------------------------------------------------
+// Opens the setup menu on a running node, then restarts so every stage starts
+// from the new configuration.
+// ---------------------------------------------------------------------------
+static void openMenuAndRestart()
+{
+    isMenuOpen.store(true);
+    // The menu waits for a person, far longer than the watchdog allows.
+    esp_task_wdt_delete(nullptr);
+    Provisioning::runMenu(deviceConfig);
+    Serial.println("[Setup] Reiniciando para aplicar la configuracion...");
+    delay(500);
+    ESP.restart();
+}
+
+// ---------------------------------------------------------------------------
 // networkTask — Core 1
 // ---------------------------------------------------------------------------
 static void networkTask(void *pvParameters)
@@ -405,6 +427,10 @@ static void networkTask(void *pvParameters)
     while (true)
     {
         esp_task_wdt_reset();
+        if (Provisioning::isMenuRequested())
+        {
+            openMenuAndRestart();
+        }
 
         transport->poll();
         Board::logNetworkState();
@@ -710,6 +736,10 @@ void setup()
     Serial.printf("[Setup] Listo. Muestreo cada %lu ms, envio cada %lu ms.\n",
                   (unsigned long)samplingInterval.load(),
                   (unsigned long)transmitInterval.load());
+    if (Provisioning::HAS_MENU_KEY)
+    {
+        Serial.println("[Setup] Tecla m: abrir la configuracion en cualquier momento.");
+    }
     Serial.println("========================================\n");
 }
 

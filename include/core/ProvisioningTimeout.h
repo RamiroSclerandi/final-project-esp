@@ -21,6 +21,33 @@ namespace ProvisioningTimeout
     // return.
     constexpr uint32_t HARD_CAP_MS = 300000;
 
+    // Native USB re-enumerates on every reset, so the host needs a moment to
+    // find the device again before the boot menu can be offered.
+    constexpr uint32_t CONSOLE_WAIT_MS = 8000;
+
+    /**
+     * @return true while the boot menu should keep waiting for the console,
+     *         before it offers its reopen window.
+     */
+    inline bool isWaitingForConsole(bool isConsoleOpen, uint32_t nowMs, uint32_t waitStartMs)
+    {
+        return !isConsoleOpen && !Deadline::hasElapsed(nowMs, waitStartMs, CONSOLE_WAIT_MS);
+    }
+
+    constexpr uint32_t PROMPT_REPEAT_MS = 1000;
+
+    /** @return true when the boot menu prompt should be printed again. */
+    inline bool isPromptDue(uint32_t nowMs, uint32_t lastPromptMs)
+    {
+        return Deadline::hasElapsed(nowMs, lastPromptMs, PROMPT_REPEAT_MS);
+    }
+
+    /** @return true for the key that opens the menu while the node is running. */
+    inline bool isMenuKey(int c)
+    {
+        return c == 'm' || c == 'M';
+    }
+
     /** @return true once no input has arrived within INPUT_TIMEOUT_MS. */
     inline bool hasTimedOut(uint32_t nowMs, uint32_t waitStartMs)
     {
